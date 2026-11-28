@@ -11,6 +11,7 @@ import (
 
 	"github.com/claudioed/task-interleaving/internal/adapters/inbound/expiry"
 	outboxrelay "github.com/claudioed/task-interleaving/internal/adapters/outbound/outbox"
+	"github.com/claudioed/task-interleaving/internal/telemetry"
 )
 
 func getenv(key, fallback string) string {
@@ -34,7 +35,7 @@ func newLogger(level string) *slog.Logger {
 	default:
 		lvl = slog.LevelInfo
 	}
-	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl}))
+	return slog.New(telemetry.WithTraceContext(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl})))
 }
 
 // hintExpiryInterval reads HINT_EXPIRY_INTERVAL: how often the expiry worker
