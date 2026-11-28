@@ -26,3 +26,4 @@ one. The *Status* column is copied from each ADR's own `## Status` section.
 | [0011](/docs/adr/0011-agent-authority-levels-and-complete-mcp-surface) | Agent authority levels and complete MCP surface | Accepted (2026-11-02) |
 | [0012](/docs/adr/0012-pick-a-first-class-interleaving-candidate) | PICK is a first-class interleaving candidate | Accepted (2026-11-05) |
 | [0013](/docs/adr/0013-every-problem-type-has-a-replay-class) | Every problem type has a replay class; a retryable refusal is not stored | Accepted (2026-11-20), amended 2026-11-21 |
+| [0014](/docs/adr/0014-adopt-the-fleet-observability-standard) | Adopt the fleet observability standard: OTLP/gRPC traces and metrics, HTTP RED middleware, trace-context logs, Prometheus exposition kept | Accepted (2026-11-28) |

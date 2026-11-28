@@ -7,20 +7,38 @@ sidebar_position: 3
 
 # Observability
 
-Short version: **structured logs, five OpenTelemetry metrics on `GET /metrics`,
-and no exported traces.** `cmd/api` installs the OTel Prometheus exporter and
-mounts it on the same HTTP port as the API (there is no separate metrics port).
-`internal/telemetry` declares the instruments; the A2A adapter creates spans, but
-no tracer provider is installed, so none is recorded.
+Short version: **structured logs with `trace_id`/`span_id`, five OpenTelemetry
+business metrics on `GET /metrics`, HTTP RED metrics and server spans, all
+exported over OTLP/gRPC to the Collector** (ADR 0014). `cmd/api` calls
+`telemetry.Setup`, which installs one MeterProvider carrying BOTH the OTLP/gRPC
+reader and the OTel Prometheus reader, and mounts the Prometheus exposition on
+the same HTTP port as the API (there is no separate metrics port): the
+`taskinterleaving_*` series the dashboards scrape keep working unchanged.
+`internal/telemetry` declares the instruments; the A2A adapter's spans are
+recorded too, through the same global tracer.
 
 ## Metrics
 
 The instruments come from the global OTel `MeterProvider` under the scope
 `github.com/claudioed/task-interleaving`. `cmd/api` sets the provider with
-`telemetry.PrometheusMetrics()` and serves the result on `GET /metrics`
+`telemetry.Setup` (which also carries the Prometheus reader; before ADR 0014
+this was `telemetry.PrometheusMetrics()`, still used by the package's own test)
+and serves the result on `GET /metrics`
 (`internal/adapters/inbound/http/server.go`); the route is not part of
-`apis/openapi.yaml`. Only `cmd/api` installs the exporter: `cmd/mcp`, `cmd/a2a`,
-`cmd/ti-projector` and `cmd/ti-reports` expose no `/metrics`.
+`apis/openapi.yaml`. Only `cmd/api` runs `Setup`: `cmd/mcp`, `cmd/a2a`,
+`cmd/ti-projector` and `cmd/ti-reports` expose no `/metrics` (reported, out of
+scope of ADR 0014).
+
+## HTTP RED (Tier 1)
+
+The router's middleware, in the fleet-standard order (ADR 0014):
+`RequestID` -> `otelchi.Middleware` -> `otelchimetric.NewServerRequestDuration`
+-> `RequestLogger` -> `Recoverer` (`internal/adapters/inbound/http/observability.go`).
+Every request to the api router (including `/metrics` and the probes, which the
+request logger itself skips) produces `http.server.request.duration` carrying
+the chi route pattern as `http.route` (a site id in the path never becomes a
+label) and one server span named after that pattern. Export goes over OTLP/gRPC
+to the Collector (`telemetry.Setup`), never through `/metrics`.
 
 | Instrument (OTel name) | Type | Unit | Attributes | Meaning |
 | --- | --- | --- | --- | --- |
@@ -53,36 +71,47 @@ runtime series and `process_*` series) and a `target_info` series.
 
 | Question | Answer | Evidence |
 | --- | --- | --- |
-| OTLP exporter or `OTEL_*` variables | none | `cmd/api` reads only the variables in [Configuration](/docs/operations/configuration); metrics leave through `/metrics` only |
-| HTTP server metrics (otelchi, otelhttp) | none wired | `otelhttp` appears in `go.mod` as an indirect dependency only; no middleware uses it |
+| OTLP exporter or `OTEL_*` variables | OTLP/gRPC traces + metrics to the Collector while `otel.enabled` (chart) | `internal/telemetry/setup.go` (`Setup`, ADR 0014); the api Deployment renders `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME`, `SERVICE_VERSION`, `ENVIRONMENT` and refuses them in `extraEnv`; the binary defaults are `localhost:4317`, `task-interleaving`, `dev`, `local` |
+| HTTP server metrics (otelchi, otelhttp) | `http.server.request.duration` + server spans from `otelchi` | `internal/adapters/inbound/http/observability.go`; `otelhttp` stays an indirect dependency only |
 | Pod scrape annotations | chart value `metrics.prometheus.enabled`, default `false` | `charts/task-interleaving/values.yaml`; when on, the deployment renders `prometheus.io/scrape`, `prometheus.io/path` (`/metrics`) and `prometheus.io/port` (`8080`). `warehouse-infra`'s `helm-values/task-interleaving.yaml` does not set it |
 | Grafana dashboard for this context | exists, no panel on these metrics. `warehouse-infra`'s `scripts/gen-context-dashboards.py` registers the context with `business_metrics: []` on the comment "0 OTel instruments"; that comment is out of date, the code registers the five instruments above (checked on `origin/develop`: `internal/telemetry/metrics.go`, installed by `cmd/api` only) | `warehouse-infra` `terraform/dashboards/contexts/task-interleaving.json` (uid `warehouse-task-interleaving`) has Kong request, error and latency rows, HTTP and Go-runtime rows and Loki log rows; none of its queries reads a `taskinterleaving_*` series |
 | Alert rules | Kong 5xx ratio, pod restarts, API availability and latency burn | `warehouse-infra` `terraform/alerting/warehouse-alert-rules.json`, groups `warehouse-task-interleaving` and `warehouse-task-interleaving-slo`; none uses a `taskinterleaving_*` series |
 
 ## Traces
 
+`cmd/api` installs the global tracer through `telemetry.Setup` (OTLP/gRPC batch
+exporter, W3C trace-context propagator, ADR 0014): every request to the api
+router starts one server span named after the chi route pattern, and
 `internal/adapters/inbound/a2a/skills.go` starts one span per A2A skill call from
-the global tracer (`a2a.skill <skill>`, attribute `a2a.skill`, status Error when
-the skill answers a problem). No binary calls `SetTracerProvider`, so the global
-tracer is a no-op and **no span is recorded or exported today**. The HTTP router,
-the MCP server and the Kafka consumers create no span.
+the same global tracer (`a2a.skill <skill>`, attribute `a2a.skill`, status Error
+when the skill answers a problem). The trace header now propagates end to end:
+`outbox_repository.go` injects the writing request's `traceparent` into the
+outbox row, so a hint issued over HTTP carries the Kong trace into the Kafka
+message. The MCP server and the other binaries still create no span (`cmd/mcp`,
+`cmd/a2a`, `cmd/ti-projector`, `cmd/ti-reports` do not call `Setup`), and the
+Kafka consumers do not extract a trace context from the incoming message (same
+limit as pick-face-replenishment's ADR 0013).
 
 The only other OpenTelemetry code is in
 `internal/adapters/outbound/postgres/outbox_repository.go`: when an outbox row is
 inserted it injects the W3C trace context of the request context into the row's
 `headers` (`traceparent`, and `tracestate` / `baggage` when present) so a relay
-copy carries it onto the Kafka message. With no provider installed the context
-holds no span, so **no trace header is ever written today**; an integration test
-installs a propagator itself to prove the mechanism
-(`outbox_integration_test.go`). Kafka consumers do not extract a trace context.
+copy carries it onto the Kafka message. Before ADR 0014 nothing installed a
+propagator, so the headers were empty; `telemetry.Setup` installs one, which
+makes that code live with no change and no migration. Limit: the span only
+exists for a write that arrives over HTTP (the REST API). The Kafka consumers do
+not extract a trace context from the incoming message.
 
 ## Logs
 
 Logs are JSON (`log/slog`) on **stdout**, one object per line with `time`,
 `level`, `msg` and the fields below. The level comes from `LOG_LEVEL`
-(default `info`). There is no access log: the HTTP router has no request-logging
-middleware, so a successful request leaves no line. There are no correlation or
-trace-id fields.
+(default `info`). The JSON handler is wrapped in `telemetry.WithTraceContext`
+(ADR 0014): any record logged with a span in its context (the request log runs
+inside the server span) carries `trace_id` and `span_id`. One access-log line
+per request (`internal/adapters/inbound/requestlog`) — method, route pattern
+(never a raw path), status, `duration_ms`, bytes, `request_id`; `/healthz` and
+`/readyz` are skipped. A 5xx logs at ERROR, a 4xx at WARN.
 
 | Where | Level | `msg` (abridged) | Fields |
 | --- | --- | --- | --- |
@@ -109,7 +138,10 @@ trace-id fields.
 | Expiry worker | INFO | `hints expired` | `expired` |
 | Expiry worker | ERROR | `hint expiry sweep failed`, `hint expiry worker stopped` | `expired`, `error` |
 | HTTP | ERROR | `request failed` (an unmapped error, answered as 500 `internal-error`), `handler panicked` | `error` or `panic`, `method`, `path` |
+| HTTP | INFO / WARN / ERROR | `http request` (the access log of ADR 0014; the probes are skipped) | `method`, `route`, `status`, `duration_ms`, `bytes`, `request_id`, and `trace_id`/`span_id` when a span is in context |
 | HTTP | WARN | `idempotency: answer not stored` | `error` |
+| Boot | INFO | `telemetry configured` (ADR 0014) | `service_name`, `otlp_endpoint` |
+| Shutdown | WARN | `telemetry flush failed on shutdown` (ADR 0014; a failed flush never fails the exit) | `error` |
 
 `<consumer>` is the consumer's name, `fulfillment consumer` or `layout consumer`
 (`internal/adapters/inbound/kafka`).

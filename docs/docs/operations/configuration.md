@@ -40,7 +40,11 @@ by reading the code and by running the binary: the boot errors quoted in
 | `LAYOUT_MODE` | `kafka` | no | As `FULFILLMENT_MODE`. | `cmd/api/consumers.go` |
 | `HINT_EXPIRY_INTERVAL` | `5s` | no | How often the hint-expiry worker (always on) sweeps Active hints past `expires_at`. Go duration. Unlike the relay knobs, an invalid or non-positive value is a **boot error** (`exit 1`) so a typo cannot silently slow expiry down. Blank = default. | `cmd/api/config.go` (`hintExpiryInterval`) |
 | `SHUTDOWN_DRAIN_DELAY` | `5s` | no | After SIGINT/SIGTERM, `/readyz` flips to 503 and the process waits this long before closing the listener. `0` disables the wait. Negative or unparsable values log a WARN and use `5s`. Read when the signal arrives, not at boot. | `cmd/api/config.go` (`shutdownDrainDelay`), `cmd/api/main.go` (`serveUntilSignal`) |
-| `LOG_LEVEL` | `info` | no | `debug`, `info`, `warn` (or `warning`), `error`, case-insensitive. Any other value silently falls back to `info`. Logs are JSON on stdout. | `cmd/api/config.go` (`newLogger`) |
+| `LOG_LEVEL` | `info` | no | `debug`, `info`, `warn` (or `warning`), `error`, case-insensitive. Any other value silently falls back to `info`. Logs are JSON on stdout, stamped with `trace_id`/`span_id` when a span is in context (ADR 0014). | `cmd/api/config.go` (`newLogger`) |
+| `OTEL_SERVICE_NAME` | `task-interleaving` | no | `service.name` of every span and metric this binary exports (ADR 0014); also the name the HTTP server spans use. | `cmd/api/telemetry.go` (`loadTelemetryEnv`) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `localhost:4317` | no | Collector OTLP/gRPC endpoint, bare `host:port` or full URL. Export is lazy and non-blocking: a Collector that is down costs telemetry, never availability. | `cmd/api/telemetry.go` (`loadTelemetryEnv`), `internal/telemetry/setup.go` |
+| `SERVICE_VERSION` | `dev` | no | `service.version` resource attribute (ADR 0014). | `cmd/api/telemetry.go` (`loadTelemetryEnv`) |
+| `ENVIRONMENT` | `local` | no | `deployment.environment.name` resource attribute (ADR 0014). Read by `internal/telemetry` (`Setup`), not `cmd/api`. | `internal/telemetry/setup.go` (`environment`) |
 
 All problems are reported together, for example (real output of the binary run
 with an empty environment):
