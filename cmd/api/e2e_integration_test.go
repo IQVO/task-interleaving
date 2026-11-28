@@ -80,6 +80,9 @@ func (e env) apply(t *testing.T) {
 	t.Setenv("OUTBOX_RELAY_INTERVAL", "100ms")
 	t.Setenv("HINT_EXPIRY_INTERVAL", "200ms")
 	t.Setenv("LOG_LEVEL", "warn")
+	// No Collector in the integration environment: disable the SDK so the
+	// shutdown flush does not wait on it (ADR 0014).
+	t.Setenv("OTEL_SDK_DISABLED", "true")
 	for _, name := range []string{"FULFILLMENT", "LAYOUT"} {
 		t.Setenv(name+"_MODE", "")
 		t.Setenv(name+"_CONSUMER_GROUP", name+"-"+e.tag)
