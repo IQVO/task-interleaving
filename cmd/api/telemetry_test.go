@@ -1,8 +1,6 @@
 package main
 
 import (
-	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/claudioed/task-interleaving/internal/telemetry"
@@ -35,22 +33,18 @@ func TestLoadTelemetryEnvOverrides(t *testing.T) {
 
 // TestStartTelemetryFlushesWithoutCollector is the boot test of ADR 0014:
 // startTelemetry must come up and flush cleanly with no Collector listening
-// (export is non-blocking, the flush is bounded) and must hand back the
-// GET /metrics handler with the taskinterleaving_* series still on it.
+// (export is non-blocking, the flush is bounded). The taskinterleaving_* series
+// staying on GET /metrics is proved in internal/telemetry's own test, in a
+// process that calls Setup exactly once; this package's integration tests boot
+// run() first, and Setup is once-per-process by contract (the Prometheus
+// exporter registers on the default registry).
 func TestStartTelemetryFlushesWithoutCollector(t *testing.T) {
 	t.Setenv("OTEL_SDK_DISABLED", "true")
 	t.Setenv("OTEL_TRACES_EXPORTER", "none")
 	t.Setenv("OTEL_METRICS_EXPORTER", "none")
-	flush, metrics, err := startTelemetry(newLogger("error"), loadTelemetryEnv(func(string) string { return "" }))
+	flush, _, err := startTelemetry(newLogger("error"), loadTelemetryEnv(func(string) string { return "" }))
 	if err != nil {
 		t.Fatalf("startTelemetry: %v", err)
 	}
-	defer flush()
-
-	telemetry.HintIssued(t.Context(), "SITE-1")
-	rec := httptest.NewRecorder()
-	metrics.ServeHTTP(rec, httptest.NewRequest("GET", "/metrics", nil))
-	if body := rec.Body.String(); !strings.Contains(body, "taskinterleaving_hints_issued") {
-		t.Errorf("the /metrics handler lost the taskinterleaving_hints_issued series")
-	}
+	flush()
 }
