@@ -250,10 +250,13 @@ func (m *Idempotency) serveFresh(w http.ResponseWriter, r *http.Request, next ht
 }
 
 // serveCaptured runs next and returns what it answered (200 when it wrote
-// nothing).
+// nothing). The capture is also bound into the request context (replayMarkerKey)
+// so the error writer can mark its class even when the observability
+// middleware of ADR 0014 (otelchi, the request logger) wraps the capture
+// without forwarding the replayMarker interface.
 func serveCaptured(next http.Handler, r *http.Request) *capture {
 	out := &capture{header: http.Header{}}
-	next.ServeHTTP(out, r)
+	next.ServeHTTP(out, r.WithContext(context.WithValue(r.Context(), replayMarkerKey{}, out)))
 	if out.code == 0 {
 		out.code = http.StatusOK
 	}

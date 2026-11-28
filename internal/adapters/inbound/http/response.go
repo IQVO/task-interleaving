@@ -65,6 +65,8 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 func writeProblem(w http.ResponseWriter, r *http.Request, p problem, detail string) {
 	if m, ok := w.(replayMarker); ok {
 		m.MarkReplay(p.class)
+	} else if m := markerFromContext(r.Context()); m != nil {
+		m.MarkReplay(p.class)
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(p.status)

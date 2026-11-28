@@ -31,6 +31,12 @@
 //	HTTP_ADDR                 listen address (default :8080)
 //	SHUTDOWN_DRAIN_DELAY      wait after flipping /readyz before closing (default 5s)
 //	LOG_LEVEL                 debug | info | warn | error (default info)
+//	OTEL_SERVICE_NAME         service.name of spans and metrics (default task-interleaving; ADR 0014)
+//	OTEL_EXPORTER_OTLP_ENDPOINT
+//	                          Collector OTLP/gRPC endpoint, host:port or URL
+//	                          (default localhost:4317; export is non-blocking)
+//	SERVICE_VERSION           service.version (default dev)
+//	ENVIRONMENT               deployment.environment.name (default local)
 //
 // /readyz is the drain gate AND a Postgres ping AND a Kafka metadata check
 // (a broker answers a metadata request that names no topic: reachability
@@ -49,7 +55,6 @@ import (
 
 	inboundhttp "github.com/claudioed/task-interleaving/internal/adapters/inbound/http"
 	outboundkafka "github.com/claudioed/task-interleaving/internal/adapters/outbound/kafka"
-	"github.com/claudioed/task-interleaving/internal/telemetry"
 )
 
 // shutdownTimeout bounds the HTTP server's graceful drain.
@@ -80,6 +85,17 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Telemetry starts after the configuration check (a configuration error
+	// must still fail fast, never wait on a telemetry flush) and before the
+	// router is built: otelchimetric binds the global MeterProvider when the
+	// router is constructed (ADR 0014). flushTelemetry is deferred FIRST so
+	// it runs LAST, after the HTTP drain and the workers have stopped.
+	telemetryCfg := loadTelemetryEnv(os.Getenv)
+	flushTelemetry, metrics, err := startTelemetry(logger, telemetryCfg)
+	if err != nil {
+		return err
+	}
+	defer flushTelemetry()
 	// closeAdapters (pool.Close) is deferred FIRST so it runs LAST, after the
 	// HTTP drain and the workers have stopped.
 	ad, closeAdapters, err := buildAdapters(ctx, cfg.databaseURL, cfg.migrationsURL, logger)
@@ -90,13 +106,11 @@ func run(ctx context.Context) error {
 	logTopics(logger, cfg.brokers)
 
 	readiness := buildReadiness(ad, outboundkafka.NewBrokerCheck(cfg.brokers).Check)
-	metrics, err := telemetry.PrometheusMetrics()
-	if err != nil {
-		return err
-	}
+	apiServer := buildServer(ad, readiness, metrics)
+	apiServer.ServiceName = telemetryCfg.serviceName
 	httpServer := &http.Server{
 		Addr:              getenv("HTTP_ADDR", ":8080"),
-		Handler:           inboundhttp.NewRouter(buildServer(ad, readiness, metrics)),
+		Handler:           inboundhttp.NewRouter(apiServer),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	// Stop order: the consumers go first (they enqueue outbox rows while they

@@ -170,6 +170,38 @@ expect_refusal "a grace period just under the worst case" "terminationGracePerio
 expect_refusal "FULFILLMENT_MODE through extraEnv" "*_MODE" "${base[@]}" --set 'extraEnv[0].name=FULFILLMENT_MODE' --set 'extraEnv[0].value=permissive'
 expect_refusal "LAYOUT_MODE through extraEnv" "ADR 0006" "${base[@]}" --set 'extraEnv[0].name=LAYOUT_MODE' --set 'extraEnv[0].value=kafka'
 
+# --- OpenTelemetry (ADR 0014): the api Deployment -----------------------------
+# The four variables cmd/api/telemetry.go and internal/telemetry read. The api
+# is the only component that runs telemetry.Setup today, so only its Deployment
+# renders them; the mcp/a2a/analytics Deployments render none (their env
+# comments name SERVICE_VERSION/ENVIRONMENT/OTEL_EXPORTER_OTLP_ENDPOINT but no
+# entry does -- reported, not fixed here).
+otel_vars=(OTEL_EXPORTER_OTLP_ENDPOINT OTEL_SERVICE_NAME SERVICE_VERSION ENVIRONMENT)
+for var in "${otel_vars[@]}"; do
+  grep -q "name: $var\$" <<<"$deployment" || fail "the api Deployment does not render $var"
+done
+[[ "$(env_value "$deployment" OTEL_EXPORTER_OTLP_ENDPOINT)" == "otel-collector.observability.svc.cluster.local:4317" ]] || fail "the api OTEL_EXPORTER_OTLP_ENDPOINT is not the in-cluster Collector"
+[[ "$(env_value "$deployment" OTEL_SERVICE_NAME)" == "task-interleaving" ]] || fail "the api OTEL_SERVICE_NAME is not task-interleaving"
+[[ "$(env_value "$deployment" ENVIRONMENT)" == "local" ]] || fail "the api ENVIRONMENT is not local"
+# serviceVersion is empty by default and falls back to image.tag (values.yaml
+# sets "local"), then to the chart appVersion when the tag is empty.
+[[ "$(env_value "$deployment" SERVICE_VERSION)" == "local" ]] || fail "the api SERVICE_VERSION is not the image.tag fallback"
+untagged="$(render_only deployment.yaml "${base[@]}" --set image.tag=)"
+[[ "$(env_value "$untagged" SERVICE_VERSION)" == "0.1.0" ]] || fail "SERVICE_VERSION must fall back to the chart appVersion when image.tag is empty"
+pinned="$(render_only deployment.yaml "${base[@]}" --set otel.serviceVersion=9.9.9 --set environment=staging --set otel.endpoint=collector:4317 --set otel.serviceName=ti)"
+[[ "$(env_value "$pinned" SERVICE_VERSION)" == "9.9.9" ]] || fail "otel.serviceVersion does not reach SERVICE_VERSION"
+[[ "$(env_value "$pinned" ENVIRONMENT)" == "staging" ]] || fail "environment does not reach ENVIRONMENT"
+[[ "$(env_value "$pinned" OTEL_EXPORTER_OTLP_ENDPOINT)" == "collector:4317" ]] || fail "otel.endpoint does not reach OTEL_EXPORTER_OTLP_ENDPOINT"
+[[ "$(env_value "$pinned" OTEL_SERVICE_NAME)" == "ti" ]] || fail "otel.serviceName does not reach OTEL_SERVICE_NAME"
+# otel.enabled=false renders none of the four anywhere (the binaries then run
+# on their own defaults: localhost:4317, version dev, environment local).
+no_otel="$(render "${base[@]}" "${everything[@]}" --set otel.enabled=false)"
+if grep -Eq 'name: (OTEL_[A-Z_]+|SERVICE_VERSION|ENVIRONMENT)$' <<<"$no_otel"; then fail "otel.enabled=false must render no OTEL/SERVICE_VERSION/ENVIRONMENT env"; fi
+# The chart owns those names: no extraEnv list may override them.
+for var in "${otel_vars[@]}"; do
+  expect_refusal "$var through extraEnv" "$var" "${base[@]}" --set "extraEnv[0].name=$var" --set 'extraEnv[0].value=x'
+done
+
 # --- optional components (ADR 0007 mcp, ADR 0009 a2a, ADR 0008 analytics, web remote) ---
 # Every optional component is OFF by default: a default render is the api alone.
 default_render="$(render "${base[@]}")"

@@ -136,6 +136,40 @@ be injected through extraEnv either.
 {{- end -}}
 
 {{/*
+The four OpenTelemetry variables the api Deployment renders while
+otel.enabled (ADR 0014): OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_SERVICE_NAME,
+SERVICE_VERSION (empty serviceVersion falls back to image.tag, then to the
+chart appVersion) and ENVIRONMENT. The api is the only component that runs
+telemetry.Setup today; the others keep their own defaults until they adopt it.
+*/}}
+{{- define "task-interleaving.otelEnv" -}}
+- name: OTEL_EXPORTER_OTLP_ENDPOINT
+  value: {{ .root.Values.otel.endpoint | quote }}
+- name: OTEL_SERVICE_NAME
+  value: {{ .root.Values.otel.serviceName | quote }}
+- name: SERVICE_VERSION
+  value: {{ .root.Values.otel.serviceVersion | default .root.Values.image.tag | default .root.Chart.AppVersion | quote }}
+- name: ENVIRONMENT
+  value: {{ .root.Values.environment | quote }}
+{{- end -}}
+
+{{/*
+The four OpenTelemetry variables are chart-owned while otel.enabled: an
+extraEnv entry of that name would duplicate the rendered one and, in a
+Deployment, the last duplicate wins silently. Args: root context and the
+extraEnv list.
+*/}}
+{{- define "task-interleaving.requireNoOtelEnv" -}}
+{{- if .root.Values.otel.enabled -}}
+{{- range .env -}}
+{{- if has (toString .name) (list "OTEL_EXPORTER_OTLP_ENDPOINT" "OTEL_SERVICE_NAME" "SERVICE_VERSION" "ENVIRONMENT") -}}
+{{- fail (printf "extraEnv sets %s — it is chart-owned while otel.enabled: set otel.endpoint, otel.serviceName, otel.serviceVersion or environment instead (ADR 0014)." .name) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Comma-joined names of this chart's enabled KongPlugins, for the
 konghq.com/plugins annotation on the HTTPRoute this chart renders.
 Empty string (annotation omitted) when none are enabled.

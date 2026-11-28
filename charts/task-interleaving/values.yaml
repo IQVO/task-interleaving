@@ -43,6 +43,27 @@ metrics:
     # The POD port the scraper dials: the api container's httpPort (8080).
     port: "8080"
 
+# deployment.environment.name of every resource attribute the api binary
+# stamps (read by internal/telemetry as ENVIRONMENT; default "local").
+environment: "local"
+
+# OpenTelemetry Tier 1 of the fleet observability standard (ADR 0014): traces
+# and metrics pushed over OTLP/gRPC to the Collector by telemetry.Setup, next
+# to the Prometheus reader that keeps GET /metrics and the taskinterleaving_*
+# series working. While enabled, the api Deployment renders
+# OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_SERVICE_NAME, SERVICE_VERSION and
+# ENVIRONMENT, and the chart owns those names (refused in any extraEnv list).
+# Export is non-blocking: a Collector that is down costs telemetry and nothing
+# else. otel.enabled=false renders none of the four, and the binary then falls
+# back to its own defaults (localhost:4317, version dev, environment local).
+otel:
+  enabled: true
+  endpoint: "otel-collector.observability.svc.cluster.local:4317"
+  # service.name of the api (the only component that runs Setup today).
+  serviceName: "task-interleaving"
+  # service.version. Empty falls back to image.tag, then to the chart appVersion.
+  serviceVersion: ""
+
 podSecurityContext:
   runAsNonRoot: true
   runAsUser: 1000
