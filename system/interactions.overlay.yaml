@@ -1,0 +1,148 @@
+# Interactions of task-interleaving (STANDARD.md Part B): every call this
+# context MAKES (technology + operation + business) and every event it consumes.
+#
+# Outbound rest / mcp / a2a interactions: NONE. CLAUDE.md hard rule 6: "No live
+# lookups of sibling contexts (REST or MCP)"; the open-task pool and the location
+# geometry are event-fed local copies (ADR 0003) and internal/application/usecases
+# "calls no sibling context". The only invocation technology is event.publish,
+# through the transactional outbox drained by the cmd/api relay, on
+# warehouse.task-interleaving.events (integration, InterleavingHintIssued only) and
+# warehouse.task-interleaving.analytics (all four types).
+#
+# Triggers: the publishing use cases are reached by consumed events
+# (ApplyTaskCompleted, ApplyTaskClaimed), by the hint-expiry sweeper
+# (ExpireHints, cmd/api startExpiryWorker) and by REST (DeclarePolicy). The MCP tools
+# (get_site_policy, list_hints, get_hint, get_station) and A2A skills
+# (station_hint_status, site_interleaving_overview) are read-only and publish
+# nothing; Recommend (POST /recommendations) is a read-only simulation and publishes
+# nothing.
+apiVersion: warehouse/interactions/v1
+application: ../application.yaml
+
+interactions:
+
+  # --- ApplyTaskCompleted
+  - id: apply-task-completed-publish-interleaving-hint-issued
+    technology: event.publish
+    operation:
+      asset: task-interleaving/asyncapi
+      id: receiveInterleavingHints
+      effect: write
+      event: { channel: warehouse.task-interleaving.events, type: com.warehouse.wes.task-interleaving.stationtrip.InterleavingHintIssued }
+    business:
+      capability: interleaving.hint-issuance
+      process: hint-issuance
+      useCase: ApplyTaskCompleted
+      triggers:
+        - { kind: event, ref: com.warehouse.wes.fulfillment-execution.task.TaskCompleted, actor: system }
+      purpose: Offer the station advisory next-task candidates ranked by detour from where it just finished a task (fulfillment-execution reads it as a tie-break).
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  - id: apply-task-completed-publish-interleaving-hint-issued-analytics
+    technology: event.publish
+    operation:
+      asset: task-interleaving/asyncapi
+      id: receiveInterleavingAnalyticsEvents
+      effect: write
+      event: { channel: warehouse.task-interleaving.analytics, type: com.warehouse.wes.task-interleaving.stationtrip.InterleavingHintIssued }
+    business:
+      capability: interleaving.hint-issuance
+      process: hint-issuance
+      useCase: ApplyTaskCompleted
+      triggers:
+        - { kind: event, ref: com.warehouse.wes.fulfillment-execution.task.TaskCompleted, actor: system }
+      purpose: Analytics copy of the issued hint, same id and payload, for the hint-adoption report.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- ApplyTaskClaimed
+  - id: apply-task-claimed-publish-interleaving-hint-consumed-analytics
+    technology: event.publish
+    operation:
+      asset: task-interleaving/asyncapi
+      id: receiveInterleavingAnalyticsEvents
+      effect: write
+      event: { channel: warehouse.task-interleaving.analytics, type: com.warehouse.wes.task-interleaving.stationtrip.InterleavingHintConsumed }
+    business:
+      capability: interleaving.hint-adoption
+      process: hint-consumption
+      useCase: ApplyTaskClaimed
+      triggers:
+        - { kind: event, ref: com.warehouse.wes.fulfillment-execution.task.TaskClaimed, actor: system }
+      purpose: Analytics-only fact that the hinted station claimed one of the Active hint's candidates, with its rank and detour.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- ExpireHints
+  - id: expire-hints-publish-interleaving-hint-expired-analytics
+    technology: event.publish
+    operation:
+      asset: task-interleaving/asyncapi
+      id: receiveInterleavingAnalyticsEvents
+      effect: write
+      event: { channel: warehouse.task-interleaving.analytics, type: com.warehouse.wes.task-interleaving.stationtrip.InterleavingHintExpired }
+    business:
+      capability: interleaving.hint-adoption
+      process: hint-expiry
+      useCase: ExpireHints
+      triggers:
+        - { kind: schedule, ref: hint-expiry, actor: system }
+      purpose: Analytics-only fact that an Active hint reached its expires_at unclaimed.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- DeclarePolicy
+  - id: declare-policy-publish-interleaving-policy-declared-analytics
+    technology: event.publish
+    operation:
+      asset: task-interleaving/asyncapi
+      id: receiveInterleavingAnalyticsEvents
+      effect: write
+      event: { channel: warehouse.task-interleaving.analytics, type: com.warehouse.wes.task-interleaving.policy.InterleavingPolicyDeclared }
+    business:
+      capability: interleaving.policy-management
+      process: policy-declaration
+      useCase: DeclarePolicy
+      triggers:
+        - { kind: api, via: rest, ref: declareInterleavingPolicy, actor: human:operator }
+      purpose: Analytics-only fact that a site's interleaving policy was declared or replaced (new version).
+      criticality: best-effort
+      onFailure: outbox-retry
+
+subscriptions:
+
+  - id: consume-fulfillment-execution-task-events
+    operation:
+      asset: fulfillment-execution/asyncapi    # pinned: internal/adapters/inbound/kafka/testdata/fulfillment-execution.asyncapi.yaml
+      id: consumeFulfillmentIntegrationEvents
+      consumerOperation: consumeFulfillmentTaskEvents
+      event:
+        channel: warehouse.fulfillment.events
+        types:
+          - com.warehouse.wes.fulfillment-execution.task.TaskAvailable
+          - com.warehouse.wes.fulfillment-execution.task.TaskClaimed
+          - com.warehouse.wes.fulfillment-execution.task.TaskCompleted
+    business:
+      capability: interleaving.open-task-pool
+      process: open-task-tracking
+      useCases: [ApplyTaskAvailable, ApplyTaskClaimed, ApplyTaskCompleted]
+      purpose: Keep the local open-task pool and task claims current and record where a station finished a task, which triggers the next hint.
+
+  - id: consume-facility-layout-location-events
+    operation:
+      asset: facility-layout/asyncapi    # pinned: internal/adapters/inbound/kafka/testdata/facility-layout.asyncapi.yaml
+      id: onFacilityEvent
+      consumerOperation: consumeFacilityLayoutEvents
+      event:
+        channel: warehouse.facility.events
+        types:
+          - com.warehouse.wms.facility-layout.zone.ZoneRegistered
+          - com.warehouse.wms.facility-layout.locationslot.LocationSlotRegistered
+          - com.warehouse.wms.facility-layout.locationslot.LocationSlotDecommissioned
+          - com.warehouse.wms.facility-layout.locationslot.LocationGeometryUpdated
+    business:
+      capability: interleaving.location-geometry
+      process: location-geometry-tracking
+      useCases: [ApplyZone, ApplyLocationRegistered, ApplyLocationDecommissioned, ApplyGeometryUpdated]
+      purpose: Keep the local copy of zones, locations and geometry that the travel model measures detours with.
