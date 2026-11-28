@@ -1,0 +1,20 @@
+{
+  "name": "com.warehouse.wes/task-interleaving",
+  "version": "2.0.5",
+  "title": "Task Interleaving MCP",
+  "description": "Advisory next-task hints that chain compatible tasks by travel distance, keeping fulfillment-execution pull-based: hints are offered, never imposed.",
+  "websiteUrl": "https://iqvo.github.io/task-interleaving/",
+  "repository": {
+    "url": "https://github.com/IQVO/task-interleaving",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "http://localhost:8010/api/mcp/task-interleaving",
+      "protocolVersions": [
+        "2026-07-28"
+      ]
+    }
+  ]
+}
