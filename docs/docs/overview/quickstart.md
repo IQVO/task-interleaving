@@ -28,7 +28,7 @@ run of the same API (the REST surface did not change).
 | lefthook | optional | `lefthook install` wires `make fmt-check vet lint` at pre-commit and `make check` at pre-push |
 
 The fleet runs **one** Kafka broker (in-cluster, reachable at `localhost:9092`
-through the kind cluster's external access); the docker-compose Kafka is retired
+through the k3s cluster's external access); the docker-compose Kafka is retired
 for the fleet. The service needs Postgres **and** Kafka to boot and to be ready:
 there is no mode without them ([ADR 0006](/docs/adr/0006-postgres-and-kafka-are-the-only-runtime)).
 `make run-local` starts a throwaway Postgres and Kafka with `docker-compose.yml`

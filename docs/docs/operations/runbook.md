@@ -178,7 +178,7 @@ only as test doubles.
 ## Kafka
 
 One Kafka broker serves the whole fleet. Locally it is reachable at
-`localhost:9092` through the kind cluster's external access; the fleet's
+`localhost:9092` through the k3s cluster's external access; the fleet's
 docker-compose Kafka is retired (this repo's `docker-compose.yml` is only for
 `make run-local`). The cluster broker auto-creates every business topic on first
 write and infrastructure declares none; the service never creates a topic through

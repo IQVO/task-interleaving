@@ -119,7 +119,7 @@ make local-down    # stop them (the Postgres volume is kept)
 ```
 
 Host ports 5432 and 9092 must be free. **The compose file is not verified
-end to end** (the development host's shared kind cluster holds host port
+end to end** (the development host's shared k3s cluster holds host port
 9092); the proof that the service runs on real Postgres and Kafka is the
 testcontainers end-to-end test in `make integration`, which does not use it.
 
