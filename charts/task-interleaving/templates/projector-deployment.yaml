@@ -1,5 +1,6 @@
 {{- if .Values.analytics.enabled }}
 {{- include "task-interleaving.requireAnalyticsConfig" . -}}
+{{- include "task-interleaving.requireNoOtelEnv" (dict "root" . "env" .Values.analytics.projector.extraEnv) -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -43,7 +44,7 @@ spec:
           # guard above refuses analytics without kafka.enabled),
           # ANALYTICS_CONSUMER_GROUP (stable group so a rescheduled pod
           # resumes from committed offsets), ADMIN_ADDR, LOG_LEVEL and the
-          # telemetry trio (ENVIRONMENT is read by the telemetry adapter).
+          # telemetry four (ADR 0015; ENVIRONMENT is read by internal/telemetry).
           # It reads no OLTP env: no DATABASE_URL, no EVENT_PUBLISHER, no
           # *_MODE/*_CONSUMER_GROUP -- those belong to cmd/api only.
           env:
@@ -60,6 +61,11 @@ spec:
               value: {{ .Values.analytics.projector.adminAddr | quote }}
             - name: LOG_LEVEL
               value: {{ .Values.config.logLevel | quote }}
+            {{- if .Values.otel.enabled }}
+            # The fleet observability standard's env contract (ADR 0015),
+            # chart-owned: refused in this component's extraEnv.
+            {{- include "task-interleaving.otelEnv" (dict "root" . "component" "projector") | nindent 12 }}
+            {{- end }}
             {{- range .Values.analytics.projector.extraEnv }}
             - {{ toYaml . | nindent 14 | trim }}
             {{- end }}

@@ -1,9 +1,12 @@
 package main
 
 import (
+	"log/slog"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+
+	"github.com/claudioed/task-interleaving/internal/adapters/inbound/obsmw"
 )
 
 // newRouter wraps the MCP handler in a small chi router so the binary is
@@ -14,9 +17,13 @@ import (
 //     so warehouse-ops-agent's *_MCP_ENDPOINT convention (".../mcp") and a
 //     root-mounted endpoint both work.
 //
+// The fleet observability middleware (ADR 0015) wraps every route; /healthz
+// is excluded from spans and the duration histogram.
+//
 // No auth middleware is ever added here (TestNoAuthMiddlewareReintroduced).
-func newRouter(mcpHandler http.Handler) http.Handler {
+func newRouter(mcpHandler http.Handler, serviceName string, logger *slog.Logger) http.Handler {
 	r := chi.NewRouter()
+	obsmw.Use(r, serviceName, logger, nil)
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)

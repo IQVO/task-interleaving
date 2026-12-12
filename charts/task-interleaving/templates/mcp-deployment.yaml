@@ -1,5 +1,6 @@
 {{- if and .Values.mcp.enabled (not (include "task-interleaving.agentsColocated" .)) }}
 {{- include "task-interleaving.requireDatabase" . -}}
+{{- include "task-interleaving.requireNoOtelEnv" (dict "root" . "env" .Values.mcp.extraEnv) -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -53,8 +54,9 @@ spec:
               containerPort: {{ .Values.mcp.service.targetPort }}
               protocol: TCP
           # Env contract verified against cmd/mcp/main.go: MCP_ADDR,
-          # LOG_LEVEL, SERVICE_VERSION, ENVIRONMENT,
-          # OTEL_EXPORTER_OTLP_ENDPOINT, DATABASE_URL, (migration step only)
+          # LOG_LEVEL, the telemetry four (OTEL_EXPORTER_OTLP_ENDPOINT,
+          # OTEL_SERVICE_NAME, SERVICE_VERSION, ENVIRONMENT; ADR 0015),
+          # DATABASE_URL, (migration step only)
           # MIGRATIONS_DATABASE_URL, and the planning defaults DEMAND_SITE_ID /
           # DEFAULT_SITE_ID (the site get_forward_slots and get_sku_velocity
           # fall back to, matching the api). cmd/mcp has no auth env, starts
@@ -79,6 +81,11 @@ spec:
                   name: {{ include "task-interleaving.databaseSecretName" . }}
                   key: {{ .Values.database.migrationsExistingSecretKey }}
                   optional: true
+            {{- end }}
+            {{- if .Values.otel.enabled }}
+            # The fleet observability standard's env contract (ADR 0015),
+            # chart-owned: refused in this component's extraEnv.
+            {{- include "task-interleaving.otelEnv" (dict "root" . "component" "mcp") | nindent 12 }}
             {{- end }}
             {{- range .Values.mcp.extraEnv }}
             - {{ toYaml . | nindent 14 | trim }}

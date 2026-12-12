@@ -1,5 +1,6 @@
 {{- if .Values.analytics.enabled }}
 {{- include "task-interleaving.requireAnalyticsConfig" . -}}
+{{- include "task-interleaving.requireNoOtelEnv" (dict "root" . "env" .Values.analytics.reports.extraEnv) -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -54,6 +55,11 @@ spec:
               value: {{ .Values.analytics.reports.httpAddr | quote }}
             - name: LOG_LEVEL
               value: {{ .Values.config.logLevel | quote }}
+            {{- if .Values.otel.enabled }}
+            # The fleet observability standard's env contract (ADR 0015),
+            # chart-owned: refused in this component's extraEnv.
+            {{- include "task-interleaving.otelEnv" (dict "root" . "component" "reports") | nindent 12 }}
+            {{- end }}
             {{- range .Values.analytics.reports.extraEnv }}
             - {{ toYaml . | nindent 14 | trim }}
             {{- end }}
