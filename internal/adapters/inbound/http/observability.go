@@ -47,6 +47,13 @@ func useObservability(r *chi.Mux, serviceName string, logger *slog.Logger) {
 	r.Use(recoverPanic)
 }
 
+// UseObservability is useObservability for the sibling binaries' routers
+// (cmd/mcp, cmd/a2a; ADR 0015): the same middleware, in the same order, so
+// every HTTP binary of this context traces and measures requests alike.
+func UseObservability(r *chi.Mux, serviceName string, logger *slog.Logger) {
+	useObservability(r, serviceName, logger)
+}
+
 // orDefault returns name, or fallback when name is empty.
 func orDefault(name, fallback string) string {
 	if name != "" {

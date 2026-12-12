@@ -25,6 +25,8 @@
 //	DATABASE_URL             REQUIRED. Postgres DSN (the service database cmd/api owns)
 //	MIGRATIONS_DATABASE_URL  direct DSN for the boot migrations (default DATABASE_URL)
 //	LOG_LEVEL                debug | info | warn | error (default info)
+//	OTEL_EXPORTER_OTLP_ENDPOINT  Collector OTLP/gRPC endpoint (default localhost:4317); OTEL_SERVICE_NAME, SERVICE_VERSION and
+//	                          ENVIRONMENT complete the telemetry contract (ADR 0015, cmd/a2a/telemetry.go)
 package main
 
 import (
@@ -44,6 +46,7 @@ import (
 	"github.com/claudioed/task-interleaving/internal/adapters/outbound/postgres"
 	"github.com/claudioed/task-interleaving/internal/application/usecases"
 	"github.com/claudioed/task-interleaving/internal/bootretry"
+	"github.com/claudioed/task-interleaving/internal/telemetry"
 )
 
 // shutdownTimeout bounds the HTTP server's graceful drain.
@@ -113,6 +116,16 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// Telemetry starts after the configuration check (a configuration error
+	// must still fail fast, never wait on a telemetry flush) and before the
+	// router is built: otelchimetric binds the global MeterProvider when the
+	// router is constructed (ADR 0015). Deferred FIRST so it runs LAST.
+	telemetryCfg := loadTelemetryEnv(os.Getenv)
+	flushTelemetry, err := startTelemetry(logger, telemetryCfg)
+	if err != nil {
+		return err
+	}
+	defer flushTelemetry()
 	deps, closeAdapters, err := buildDeps(context.Background(), logger, cfg.databaseURL, cfg.migrationsURL)
 	if err != nil {
 		return err
@@ -122,7 +135,7 @@ func run() error {
 	card := inbounda2a.Card(inbounda2a.Config{AgentURL: cfg.agentURL, Version: agentVersion})
 	srv := &http.Server{
 		Addr:              cfg.addr,
-		Handler:           newRouter(inbounda2a.Handler(inbounda2a.NewExecutor(deps)), card),
+		Handler:           newRouter(inbounda2a.Handler(inbounda2a.NewExecutor(deps)), card, telemetryCfg.serviceName, logger),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	return serveA2A(logger, srv)
@@ -210,7 +223,7 @@ func newLogger(level string) *slog.Logger {
 	default:
 		lvl = slog.LevelInfo
 	}
-	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl}))
+	return slog.New(telemetry.WithTraceContext(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl})))
 }
 
 func getenv(key, fallback string) string {

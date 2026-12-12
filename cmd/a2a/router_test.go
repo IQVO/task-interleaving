@@ -18,7 +18,7 @@ const testAgentURL = "http://task-interleaving-a2a.warehouse-systems.svc.cluster
 func newTestRouter(t *testing.T) http.Handler {
 	t.Helper()
 	card := inbounda2a.Card(inbounda2a.Config{AgentURL: testAgentURL, Version: "test"})
-	return newRouter(inbounda2a.Handler(inbounda2a.NewExecutor(inbounda2a.Deps{})), card)
+	return newRouter(inbounda2a.Handler(inbounda2a.NewExecutor(inbounda2a.Deps{})), card, "task-interleaving-a2a", quietLogger())
 }
 
 func TestRouter_HealthzServesOK(t *testing.T) {
