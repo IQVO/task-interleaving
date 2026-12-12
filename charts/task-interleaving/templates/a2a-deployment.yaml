@@ -1,5 +1,6 @@
 {{- if and .Values.a2a.enabled (not (include "task-interleaving.agentsColocated" .)) }}
 {{- include "task-interleaving.requireDatabase" . -}}
+{{- include "task-interleaving.requireNoOtelEnv" (dict "root" . "env" .Values.a2a.extraEnv) -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -54,7 +55,7 @@ spec:
               protocol: TCP
           # Env contract verified against cmd/a2a/main.go: A2A_ADDR,
           # A2A_AGENT_URL (mandatory: the absolute URL the Agent Card
-          # advertises), LOG_LEVEL, DATABASE_URL and (migration step only)
+          # advertises), LOG_LEVEL, the telemetry four (ADR 0015), DATABASE_URL and (migration step only)
           # MIGRATIONS_DATABASE_URL. cmd/a2a is read-only: it has no auth
           # env, starts no outbox relay, runs no local-copy consumer and
           # never dials Kafka (no KAFKA_BROKERS, no consumer groups here).
@@ -81,6 +82,11 @@ spec:
                   name: {{ include "task-interleaving.databaseSecretName" . }}
                   key: {{ .Values.database.migrationsExistingSecretKey }}
                   optional: true
+            {{- end }}
+            {{- if .Values.otel.enabled }}
+            # The fleet observability standard's env contract (ADR 0015),
+            # chart-owned: refused in this component's extraEnv.
+            {{- include "task-interleaving.otelEnv" (dict "root" . "component" "a2a") | nindent 12 }}
             {{- end }}
             {{- range .Values.a2a.extraEnv }}
             - {{ toYaml . | nindent 14 | trim }}

@@ -136,17 +136,20 @@ be injected through extraEnv either.
 {{- end -}}
 
 {{/*
-The four OpenTelemetry variables the api Deployment renders while
-otel.enabled (ADR 0014): OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_SERVICE_NAME,
-SERVICE_VERSION (empty serviceVersion falls back to image.tag, then to the
-chart appVersion) and ENVIRONMENT. The api is the only component that runs
-telemetry.Setup today; the others keep their own defaults until they adopt it.
+The four OpenTelemetry variables EVERY component Deployment renders while
+otel.enabled (ADR 0014 for the api, ADR 0015 for the rest): OTEL_EXPORTER_OTLP_ENDPOINT,
+OTEL_SERVICE_NAME, SERVICE_VERSION (empty serviceVersion falls back to image.tag,
+then to the chart appVersion) and ENVIRONMENT. Args: root context and, for a
+non-api component, its short name ("mcp", "a2a", "projector", "reports"):
+OTEL_SERVICE_NAME is then <otel.serviceName>-<component>, the default each
+binary falls back to on its own (task-interleaving-mcp, ...), so a Collector
+tells the pods apart. The api passes no component and keeps otel.serviceName.
 */}}
 {{- define "task-interleaving.otelEnv" -}}
 - name: OTEL_EXPORTER_OTLP_ENDPOINT
   value: {{ .root.Values.otel.endpoint | quote }}
 - name: OTEL_SERVICE_NAME
-  value: {{ .root.Values.otel.serviceName | quote }}
+  value: {{ ternary (printf "%s-%s" .root.Values.otel.serviceName .component) .root.Values.otel.serviceName (not (empty .component)) | quote }}
 - name: SERVICE_VERSION
   value: {{ .root.Values.otel.serviceVersion | default .root.Values.image.tag | default .root.Chart.AppVersion | quote }}
 - name: ENVIRONMENT
@@ -163,7 +166,7 @@ extraEnv list.
 {{- if .root.Values.otel.enabled -}}
 {{- range .env -}}
 {{- if has (toString .name) (list "OTEL_EXPORTER_OTLP_ENDPOINT" "OTEL_SERVICE_NAME" "SERVICE_VERSION" "ENVIRONMENT") -}}
-{{- fail (printf "extraEnv sets %s — it is chart-owned while otel.enabled: set otel.endpoint, otel.serviceName, otel.serviceVersion or environment instead (ADR 0014)." .name) -}}
+{{- fail (printf "extraEnv sets %s — it is chart-owned while otel.enabled: set otel.endpoint, otel.serviceName, otel.serviceVersion or environment instead (ADR 0014, 0015)." .name) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

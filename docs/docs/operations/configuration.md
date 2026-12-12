@@ -7,7 +7,7 @@ sidebar_position: 1
 
 # Configuration
 
-`task-interleaving` has **one binary**, `cmd/api`, and it is configured only
+`task-interleaving` is configured, in `cmd/api` and its four sibling binaries (see [Other binaries](#other-binaries)), only
 through environment variables. There is no config file, no flag and no
 secret-manager integration in the repository. REST is unauthenticated
 fleet-wide, so there is no token or key to configure.
@@ -101,24 +101,31 @@ These are constants in the source; changing them needs a code change.
 
 | Binary | Variables | Notes |
 | --- | --- | --- |
-| `cmd/mcp` | `MCP_ADDR` (default `:8090`), `LOG_LEVEL`, `DATABASE_URL` (required), `MIGRATIONS_DATABASE_URL` | Read-only MCP over the OLTP database; starts no relay, consumer or worker ([ADR 0007](/docs/adr/0007-mcp-server-adoption)). |
-| `cmd/a2a` | `A2A_ADDR` (default `:8093`), `A2A_AGENT_URL` (required: the absolute http(s) URL the Agent Card advertises), `LOG_LEVEL`, `DATABASE_URL` (required), `MIGRATIONS_DATABASE_URL` | Read-only A2A over the OLTP database; starts no relay, consumer or worker ([ADR 0009](/docs/adr/0009-a2a-inbound-adapter)). |
-| `cmd/ti-projector` | `ANALYTICS_DATABASE_URL` and `KAFKA_BROKERS` (required), `ANALYTICS_CONSUMER_GROUP` (default `task-interleaving-analytics`), `ADMIN_ADDR` (default `:8091`), `LOG_LEVEL` | The only writer of the analytical database; never opens the OLTP one ([ADR 0008](/docs/adr/0008-analytics-read-side)). |
-| `cmd/ti-reports` | `ANALYTICS_DATABASE_URL` (required), `HTTP_ADDR` (default `:8092`), `LOG_LEVEL` | Read-only; never dials Kafka. |
+| `cmd/mcp` | `MCP_ADDR` (default `:8090`), `LOG_LEVEL`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` (default `task-interleaving-mcp`), `SERVICE_VERSION`, `ENVIRONMENT` (ADR 0015), `DATABASE_URL` (required), `MIGRATIONS_DATABASE_URL` | Read-only MCP over the OLTP database; starts no relay, consumer or worker ([ADR 0007](/docs/adr/0007-mcp-server-adoption)). |
+| `cmd/a2a` | `A2A_ADDR` (default `:8093`), `A2A_AGENT_URL` (required: the absolute http(s) URL the Agent Card advertises), `LOG_LEVEL`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` (default `task-interleaving-a2a`), `SERVICE_VERSION`, `ENVIRONMENT` (ADR 0015), `DATABASE_URL` (required), `MIGRATIONS_DATABASE_URL` | Read-only A2A over the OLTP database; starts no relay, consumer or worker ([ADR 0009](/docs/adr/0009-a2a-inbound-adapter)). |
+| `cmd/ti-projector` | `ANALYTICS_DATABASE_URL` and `KAFKA_BROKERS` (required), `ANALYTICS_CONSUMER_GROUP` (default `task-interleaving-analytics`), `ADMIN_ADDR` (default `:8091`), `LOG_LEVEL`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` (default `task-interleaving-projector`), `SERVICE_VERSION`, `ENVIRONMENT` (ADR 0015) | The only writer of the analytical database; never opens the OLTP one ([ADR 0008](/docs/adr/0008-analytics-read-side)). |
+| `cmd/ti-reports` | `ANALYTICS_DATABASE_URL` (required), `HTTP_ADDR` (default `:8092`), `LOG_LEVEL`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` (default `task-interleaving-reports`), `SERVICE_VERSION`, `ENVIRONMENT` (ADR 0015) | Read-only; never dials Kafka. |
 | `web/` | runtime `window.__WAREHOUSE_CONFIG__.apiOrigin`, set by the console shell | Calls only `<apiOrigin>/api/task-interleaving`. |
+
+Every binary runs `telemetry.Setup` with the same four-variable contract as
+`cmd/api` (the `OTEL_*`, `SERVICE_VERSION` and `ENVIRONMENT` rows of the table
+above); only the `OTEL_SERVICE_NAME` default differs per binary (the chart sets
+`<otel.serviceName>-<component>`). Only `cmd/api` serves `GET /metrics`. See
+[ADR 0015](/docs/adr/0015-telemetry-setup-on-every-binary).
 
 ## What is deliberately absent
 
-- **No OpenTelemetry or metrics variables.** The binary reads no `OTEL_*`
-  variable and no variable switches metrics on or off: `cmd/api` always installs
-  the OTel Prometheus exporter and serves it on `GET /metrics` of `HTTP_ADDR`
-  (no separate port); no tracer provider is installed. See
+- **No variable that switches telemetry or metrics on or off** (only the SDK's
+  standard `OTEL_SDK_DISABLED`): `cmd/api` always installs the OTel Prometheus
+  exporter and serves it on `GET /metrics` of `HTTP_ADDR` (no separate port),
+  and every binary installs the OTLP tracer provider (ADR 0014, ADR 0015). The
+  `OTEL_*` variables above only point the export. See
   [Observability](/docs/operations/observability).
 - **No auth variables.** REST is unauthenticated fleet-wide;
   `TestNoAuthMiddlewareReintroduced` fails the build if a bearer or JWT check
   appears under `internal/adapters/inbound`.
-- **No MCP auth or write variables.** `cmd/mcp` reads only `MCP_ADDR`, `LOG_LEVEL`, `DATABASE_URL` and `MIGRATIONS_DATABASE_URL`; it has no Kafka variable.
-- **No A2A auth or write variables.** `cmd/a2a` reads only `A2A_ADDR`, `A2A_AGENT_URL`, `LOG_LEVEL`, `DATABASE_URL` and `MIGRATIONS_DATABASE_URL`; it has no Kafka variable and no default for `A2A_AGENT_URL` (a missing or non-absolute value is a boot error before anything is dialled or bound).
+- **No MCP auth or write variables.** `cmd/mcp` reads only `MCP_ADDR`, `LOG_LEVEL`, the four telemetry variables, `DATABASE_URL` and `MIGRATIONS_DATABASE_URL`; it has no Kafka variable.
+- **No A2A auth or write variables.** `cmd/a2a` reads only `A2A_ADDR`, `A2A_AGENT_URL`, `LOG_LEVEL`, the four telemetry variables, `DATABASE_URL` and `MIGRATIONS_DATABASE_URL`; it has no Kafka variable and no default for `A2A_AGENT_URL` (a missing or non-absolute value is a boot error before anything is dialled or bound).
 - **No CORS, rate-limit or feature-flag variables.**
 - **Chart values.** `charts/task-interleaving` maps these variables onto the pod
   (`database.*`, `kafka.brokers`, `config.*`; see

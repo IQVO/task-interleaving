@@ -6,7 +6,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	inboundhttp "github.com/claudioed/task-interleaving/internal/adapters/inbound/http"
+	"github.com/claudioed/task-interleaving/internal/adapters/inbound/obsmw"
 )
 
 // newRouter wraps the MCP handler in a small chi router so the binary is
@@ -23,7 +23,7 @@ import (
 // No auth middleware is ever added here (TestNoAuthMiddlewareReintroduced).
 func newRouter(mcpHandler http.Handler, serviceName string, logger *slog.Logger) http.Handler {
 	r := chi.NewRouter()
-	inboundhttp.UseObservability(r, serviceName, logger)
+	obsmw.Use(r, serviceName, logger, nil)
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
