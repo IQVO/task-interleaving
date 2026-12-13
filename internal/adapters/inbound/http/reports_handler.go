@@ -19,6 +19,11 @@ type ReportsServer struct {
 	// Now is the clock the default range ends at and the freshness lag is
 	// measured against (time.Now when nil).
 	Now func() time.Time
+	// Logger receives the request log (slog.Default when nil).
+	Logger *slog.Logger
+	// ServiceName names the server spans and the HTTP metrics; empty means
+	// ReportsServiceName.
+	ServiceName string
 }
 
 const dayLayout = "2006-01-02"
@@ -60,7 +65,7 @@ const ReportsServiceName = "task-interleaving-reports"
 // (fleet rule), no CORS: the service is cluster-internal.
 func NewReportsRouter(s *ReportsServer) http.Handler {
 	r := chi.NewRouter()
-	r.Use(recoverPanic)
+	useObservability(r, orDefault(s.ServiceName, ReportsServiceName), s.Logger)
 	r.Get("/healthz", handleHealthz)
 	r.Get("/reports/hint-adoption", s.handleHintAdoption)
 	r.Get("/reports/freshness", s.handleFreshness)

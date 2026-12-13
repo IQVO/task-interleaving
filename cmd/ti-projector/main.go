@@ -19,6 +19,8 @@
 //	ANALYTICS_CONSUMER_GROUP  fixed consumer group (default task-interleaving-analytics)
 //	ADMIN_ADDR                /healthz and /readyz listen address (default :8091)
 //	LOG_LEVEL                 debug | info | warn (or warning) | error (default info)
+//	OTEL_EXPORTER_OTLP_ENDPOINT  Collector OTLP/gRPC endpoint (default localhost:4317); OTEL_SERVICE_NAME, SERVICE_VERSION and
+//	                          ENVIRONMENT complete the telemetry contract (ADR 0015, cmd/ti-projector/telemetry.go)
 package main
 
 import (
@@ -39,6 +41,7 @@ import (
 	inboundkafka "github.com/claudioed/task-interleaving/internal/adapters/inbound/kafka"
 	"github.com/claudioed/task-interleaving/internal/adapters/outbound/analyticsstore"
 	"github.com/claudioed/task-interleaving/internal/bootretry"
+	"github.com/claudioed/task-interleaving/internal/telemetry"
 )
 
 const (
@@ -109,6 +112,17 @@ func run() error {
 	}
 	logger := newLogger(cfg.logLevel)
 	slog.SetDefault(logger)
+
+	// Telemetry starts after the configuration check (a configuration error
+	// must still fail fast, never wait on a telemetry flush) and before the
+	// router is built: otelchimetric binds the global MeterProvider when the
+	// router is constructed (ADR 0015). Deferred FIRST so it runs LAST.
+	telemetryCfg := loadTelemetryEnv(os.Getenv)
+	flushTelemetry, err := startTelemetry(logger, telemetryCfg)
+	if err != nil {
+		return err
+	}
+	defer flushTelemetry()
 
 	pool, err := openAnalyticsPool(context.Background(), logger, cfg.analyticsURL)
 	if err != nil {
@@ -244,5 +258,5 @@ func newLogger(level string) *slog.Logger {
 	default:
 		lvl = slog.LevelInfo
 	}
-	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl}))
+	return slog.New(telemetry.WithTraceContext(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl})))
 }

@@ -27,3 +27,4 @@ one. The *Status* column is copied from each ADR's own `## Status` section.
 | [0012](/docs/adr/0012-pick-a-first-class-interleaving-candidate) | PICK is a first-class interleaving candidate | Accepted (2026-11-05) |
 | [0013](/docs/adr/0013-every-problem-type-has-a-replay-class) | Every problem type has a replay class; a retryable refusal is not stored | Accepted (2026-11-20), amended 2026-11-21 |
 | [0014](/docs/adr/0014-adopt-the-fleet-observability-standard) | Adopt the fleet observability standard: OTLP/gRPC traces and metrics, HTTP RED middleware, trace-context logs, Prometheus exposition kept | Accepted (2026-11-28) |
+| [0015](/docs/adr/0015-telemetry-setup-on-every-binary) | Telemetry.Setup on every binary: mcp, a2a, ti-projector and ti-reports adopt ADR 0014; Kafka consumers continue the producer trace | Accepted (2026-12-12) |

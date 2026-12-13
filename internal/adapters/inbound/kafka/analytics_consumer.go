@@ -108,7 +108,7 @@ func NewAnalyticsConsumer(brokers []string, topic, groupID string, projection re
 func (c *AnalyticsConsumer) Run(ctx context.Context) error {
 	loop := consumeLoop{
 		reader: c.Reader,
-		handle: c.HandleMessage,
+		handle: traced(c.HandleMessage),
 		logger: defaultLogger(c.Logger),
 		name:   "analytics consumer",
 		retry:  c.Retry,

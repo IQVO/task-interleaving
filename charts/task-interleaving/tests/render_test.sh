@@ -170,12 +170,10 @@ expect_refusal "a grace period just under the worst case" "terminationGracePerio
 expect_refusal "FULFILLMENT_MODE through extraEnv" "*_MODE" "${base[@]}" --set 'extraEnv[0].name=FULFILLMENT_MODE' --set 'extraEnv[0].value=permissive'
 expect_refusal "LAYOUT_MODE through extraEnv" "ADR 0006" "${base[@]}" --set 'extraEnv[0].name=LAYOUT_MODE' --set 'extraEnv[0].value=kafka'
 
-# --- OpenTelemetry (ADR 0014): the api Deployment -----------------------------
-# The four variables cmd/api/telemetry.go and internal/telemetry read. The api
-# is the only component that runs telemetry.Setup today, so only its Deployment
-# renders them; the mcp/a2a/analytics Deployments render none (their env
-# comments name SERVICE_VERSION/ENVIRONMENT/OTEL_EXPORTER_OTLP_ENDPOINT but no
-# entry does -- reported, not fixed here).
+# --- OpenTelemetry (ADR 0014 api, ADR 0015 every binary): the api Deployment ---
+# The four variables cmd/*/telemetry.go and internal/telemetry read. Every
+# component Deployment renders them (asserted per component further down, once
+# each one is rendered).
 otel_vars=(OTEL_EXPORTER_OTLP_ENDPOINT OTEL_SERVICE_NAME SERVICE_VERSION ENVIRONMENT)
 for var in "${otel_vars[@]}"; do
   grep -q "name: $var\$" <<<"$deployment" || fail "the api Deployment does not render $var"
@@ -325,6 +323,34 @@ frontend_svc="$(render_only frontend-service.yaml "${base[@]}" --set frontend.en
 grep -q 'app.kubernetes.io/component: frontend' <<<"$frontend_dep" || fail "the frontend Deployment was not rendered with frontend.enabled=true"
 grep -q 'type: ClusterIP' <<<"$frontend_svc" || fail "the frontend Service must stay ClusterIP"
 if grep -Eq 'name: (DATABASE_URL|KAFKA_BROKERS)$' <<<"$frontend_dep"; then fail "the frontend Deployment must not get database/Kafka env"; fi
+
+# OpenTelemetry on every component (ADR 0015): each Deployment renders the four
+# chart-owned variables, OTEL_SERVICE_NAME is <otel.serviceName>-<component>
+# (the default of each binary's own cmd/*/telemetry.go), and the component's
+# extraEnv refuses those names.
+check_component_otel() {
+  local label="$1" rendered="$2" want_name="$3" ext="$4"; shift 4
+  local var
+  for var in "${otel_vars[@]}"; do
+    grep -q "name: $var\$" <<<"$rendered" || fail "the $label Deployment does not render $var"
+  done
+  [[ "$(env_value "$rendered" OTEL_SERVICE_NAME)" == "$want_name" ]] || fail "the $label OTEL_SERVICE_NAME is not $want_name"
+  [[ "$(env_value "$rendered" OTEL_EXPORTER_OTLP_ENDPOINT)" == "otel-collector.observability.svc.cluster.local:4317" ]] || fail "the $label OTEL_EXPORTER_OTLP_ENDPOINT is not the in-cluster Collector"
+  [[ "$(env_value "$rendered" ENVIRONMENT)" == "local" ]] || fail "the $label ENVIRONMENT is not local"
+  [[ "$(env_value "$rendered" SERVICE_VERSION)" == "local" ]] || fail "the $label SERVICE_VERSION is not the image.tag fallback"
+  for var in "${otel_vars[@]}"; do
+    expect_refusal "$label $var through extraEnv" "$var" "$@" --set "$ext[0].name=$var" --set "$ext[0].value=x"
+  done
+}
+check_component_otel mcp "$mcp_dep" task-interleaving-mcp mcp.extraEnv "${base[@]}" --set mcp.enabled=true
+check_component_otel a2a "$a2a_dep" task-interleaving-a2a a2a.extraEnv "${base[@]}" --set a2a.enabled=true
+check_component_otel projector "$projector_dep" task-interleaving-projector analytics.projector.extraEnv "${base[@]}" "${analytics[@]}"
+check_component_otel reports "$reports_all" task-interleaving-reports analytics.reports.extraEnv "${base[@]}" "${analytics[@]}"
+# The colocated agents pod inherits both binaries' env (it is built from the mcp and a2a Deployments).
+agents_dep="$(render_only agents-deployment.yaml "${base[@]}" --set mcp.enabled=true --set a2a.enabled=true --set agents.colocate=true)"
+for name in task-interleaving-mcp task-interleaving-a2a; do
+  grep -Eq "value: \"?$name\"?\$" <<<"$agents_dep" || fail "the colocated agents Deployment lost OTEL_SERVICE_NAME=$name"
+done
 
 # ALL optional components render TOGETHER (ct lint's values file).
 together="$(render "${everything[@]}")"
