@@ -7,6 +7,7 @@ package recommend
 import (
 	"cmp"
 	"errors"
+	"math"
 	"slices"
 
 	"github.com/claudioed/task-interleaving/internal/domain/policy"
@@ -113,7 +114,10 @@ func candidateFor(in Input, t OpenTask) (Candidate, bool) {
 	if !ok {
 		return Candidate{}, false
 	}
-	if d > in.Policy.MaxDetourM() {
+	// NaN compares false with everything: without this guard a NaN detour (an
+	// infinite vertical gap at weight 0) would pass the bound below and be
+	// ranked first.
+	if math.IsNaN(d) || d > in.Policy.MaxDetourM() {
 		return Candidate{}, false
 	}
 	return Candidate{TaskID: t.ID, TaskType: t.Type, Location: t.FromLocation, DetourM: d}, true
