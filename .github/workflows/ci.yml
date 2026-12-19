@@ -176,10 +176,10 @@ jobs:
 
   # Fast, BLOCKING mutation subset: runs on every push/PR so a drop in test
   # quality (tests that execute but stop asserting) is caught immediately.
-  # Subset = every package under ./internal/domain (stationtrip, the richest
-  # aggregate; recommend; travel; policy), each mutated on its own, the same
-  # list as the Makefile's MUTATION_FAST_PKGS. A new domain package MUST be
-  # added to the loop below and to that variable.
+  # Subset = every package under ./internal/domain (the aggregates stationtrip
+  # and policy; recommend; travel), each mutated on its own: the job runs
+  # `make mutation`, so the Makefile's MUTATION_FAST_PKGS is the one list. A
+  # new domain package MUST be added to that variable.
   # Thresholds/workers/timeout come from .gremlins.yaml, so this job, the
   # scheduled `mutation` job below and `make mutation` all agree. The
   # exhaustive run stays in the `mutation` job.
@@ -188,7 +188,7 @@ jobs:
   # ============================================================
   mutation-fast:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -196,14 +196,15 @@ jobs:
           go-version-file: go.mod
       - name: Install gremlins
         run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0
+      # `make mutation` loops MUTATION_FAST_PKGS (the single list) and stops at
+      # the first package below the .gremlins.yaml gate. The address-space cap
+      # turns a runaway loop mutant into a KILLED one instead of exhausting
+      # the runner (which ends the job "canceled" with no test failure).
       - name: Mutation testing (fast subset — every domain package)
         run: |
           set -euo pipefail
-          for pkg in stationtrip recommend travel policy; do
-            echo "::group::gremlins unleash ./internal/domain/$pkg"
-            gremlins unleash "./internal/domain/$pkg"
-            echo "::endgroup::"
-          done
+          ulimit -v 4000000
+          make mutation
 
   mutation:
     runs-on: ubuntu-latest
