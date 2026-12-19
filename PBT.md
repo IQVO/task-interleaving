@@ -28,7 +28,9 @@
 |---|---|---|
 | `TestListHintsPaginationProp` | `internal/application/usecases` | TestListHintsPaginationProp: walking the pages of any filter and page size yields exactly the matching hints, newest first (issued-at then id, descending), each once; no page is longer than the limit; a next cursor is returned exa |
 | `TestCursorRoundTripProp` | `internal/application/usecases` | TestCursorRoundTripProp: a key survives EncodeCursor/DecodeCursor, the cursor is URL-safe, and DecodeCursor never accepts a cursor that decodes to nothing. |
-| `TestStationTripModelProp` | `internal/domain/stationtrip` | TestStationTripModelProp: random sequences of completion, hint issue (valid and broken in one way), claim, expiry and event clearing keep the aggregate equal to its model. A refused or ignored action changes nothing; a hint is con |
+| `TestStationTripModelProp` (+ `...Coverage`) | `internal/domain/stationtrip` | Model-based (wave 2): completion, hint issue (valid, on the policy's bounds, or broken in exactly one of 15 ways), claim, expiry, event clearing and reads against an independent model; every return value, `errors.Is` refusal and emitted event (all fields, header included) is the predicted one; a refused or ignored command changes neither state nor pending events; getters hand out copies; `Restore(Snapshot())` is the same aggregate. |
+| `TestPolicyChainModelProp` (+ `...Coverage`) | `internal/domain/policy` | Model-based (wave 2): the declaration chain as DeclarePolicy runs it (New, WithChanges against the current version, Restore of what is stored, redeclaring on another site); each refusal answers the broken rule's error and keeps the current version; an earlier version never changes; types read back sorted and de-duplicated by a hand-written order. |
+| `TestServiceModelProp` (+ `...Coverage`) | `internal/application/usecases` | Model-based (wave 2): TaskAvailable / TaskClaimed / TaskCompleted messages, redeliveries of the same CloudEvents id, invalid messages, ExpireHints runs, DeclarePolicy (If-Match absent / current / stale / invalid settings) and clock moves through the real use cases, in-memory adapters and the real CloudEvents encoder; outcomes, hint candidates (an independent |dx| oracle on a hand-drawn floor), published CloudEvents (type, subject, topic, count, HintIssued data) and the stored tasks, trips and policy match the model; a redelivered id is a duplicate that changes and publishes nothing. |
 | `TestStationIDAndHintIDProp` | `internal/domain/stationtrip` | TestStationIDAndHintIDProp: a valid id round-trips unchanged; an id is valid exactly when it is 1..64 characters with no whitespace, control character or '/'; a hint id also needs the "hint-" prefix and a non-empty suffix. Neither |
 | `TestRecommendMatchesOracleProp` | `internal/domain/recommend` | TestRecommendMatchesOracleProp: the ranked candidates are exactly the eligible, same-site, geometry-known, within-detour tasks other than the completed one, one per task id, ordered by detour then id, cut to MaxCandidates, ranked  |
 | `TestRecommendIgnoresPoolOrderProp` | `internal/domain/recommend` | TestRecommendIgnoresPoolOrderProp: the pool order never changes the answer (task ids are unique in the real pool, so the drawn pool has unique ids). |
@@ -40,10 +42,35 @@
 | `TestPolicySettingsProp` | `internal/domain/policy` | TestPolicySettingsProp: a policy is built exactly when the settings meet every invariant, and then it reads back the same settings (types sorted and de-duplicated); it is immutable (WithChanges returns the next version and never a |
 | `TestPolicyDoesNotAliasInputProp` | `internal/domain/policy` | TestPolicyDoesNotAliasInputProp: mutating the caller's slice or the one returned by an accessor never changes the policy. |
 
+## Model-based coverage
+
+Wave 2 (fleet rule section 2). Every package under `internal/domain/` and the use-case service,
+by class:
+
+| Package | Class | Test | Notes |
+|---|---|---|---|
+| `internal/domain/stationtrip` | A (aggregate: RecordCompletion, IssueHint, RecordClaim, Expire, ClearDomainEvents, Snapshot/Restore) | `TestStationTripModelProp` + `TestStationTripModelPropCoverage` | Upgraded from wave 1: added the full event postconditions (whole `HintIssued`/`HintConsumed`/`HintExpired` incl. header, was: names and a few fields), boundary instants (completion at / 1ns after the last one, claim at the edges of `[issuedAt, expiresAt)`, expiry at / 1ns before), boundary candidate sets (1 and MaxCandidates, detour 0 and exactly MaxDetourM, detour ties ordered by id), six more refusal kinds (tie order, blank task, NaN / just-over / just-negative detour, empty slice vs nil), a policy version above 1, an `observe` action that scribbles over every returned slice/point, and the coverage twin. |
+| `internal/domain/policy` | A (versioned aggregate: New, WithChanges, Restore) | `TestPolicyChainModelProp` + `TestPolicyChainModelPropCoverage` | New. Immutable value per version, so "unchanged" means the current and the previous version still read as the model says. Wave-1 `TestPolicySettingsProp` stays (single-step oracle over noisy settings). |
+| `internal/domain/recommend` | B (pure ranking) | `TestRecommendMatchesOracleProp`, `...IgnoresPoolOrderProp`, `...CandidateLimitIsAPrefixProp`, `...PreconditionsProp` (wave 1) | Reference oracle, metamorphic (pool order, limit prefix) and precondition properties already cover it; nothing added. |
+| `internal/domain/travel` | B (distance model) | `TestRectilinearProp`, `TestNewRectilinearWeightProp`, `TestRoundProp` (wave 1) | Formula oracle, symmetry/identity/monotonicity, idempotent rounding; nothing added. |
+| `internal/application/usecases` | service (consumers + DeclarePolicy + ExpireHints) | `TestServiceModelProp` + `TestServiceModelPropCoverage` | New. Idempotency here is the consumers' CloudEvents id (`ProcessedEvents`); `Recommend` is a read-only simulation and the HTTP Idempotency-Key replay stays covered by the adapter tests and `FuzzRecommendationRequest`. |
+
+Coverage twins run at rapid's default 100 checks (gremlins runs the tests without
+`-rapid.checks`) and were run 300-500 times each with no miss: `TestStationTripModelPropCoverage`
+pools two `rapid.Check` runs into one counter (one single run in ~600 missed a rare refusal kind);
+`TestServiceModelPropCoverage` reaches the deep states through a `warmUp` (declare + make tasks
+available in 3 of 4 runs) and a `journey` action (claim, complete, then claim a hinted task) that
+run through the same checked commands. Every new property was checked against hand mutations
+(16 mutants applied with `go test -overlay`, all killed: completion `<=`, claim window, superseded
+id, event header site, point aliasing, consumed instant, type de-duplication, version step, TTL
+ceiling `>=`, Restore version guard, duplicate-id guard, ClaimedBy, If-Match `<`, stale completion,
+analytics-only routing of HintConsumed, candidate start location).
+
 ## Not covered, and why
 
-- Aggregates and consumers not listed above have example and BDD tests only; they are the next targets.
 - Projector replay and database-backed behaviour: integration tests (testcontainers) cover them.
+- The use-case model runs over the in-memory adapters, which never fail; a rolled-back unit of work
+  is covered by `faults_test.go`.
 
 ## Findings
 

@@ -21,13 +21,13 @@ COVERAGE_OUT       := coverage.out
 COVERAGE_PKGS      := ./internal/domain/...,./internal/application/...
 COVERAGE_THRESHOLD := 90
 
-# The fast mutation subset — kept in sync with the `mutation-fast` CI job: every
-# domain package of this context, each mutated on its own. `stationtrip` is the
-# richest aggregate; `recommend` (candidate selection), `travel` (distance
-# model) and `policy` (the interleaving policy) are small and quick.
-# Thresholds/workers/timeout live in .gremlins.yaml so both use identical
-# settings. A new package under internal/domain/ MUST be added here AND to the
-# `mutation-fast` loop in ci.yml.
+# The fast mutation subset — the `mutation-fast` CI job runs `make mutation`, so
+# this list is the single source: every domain package of this context, each
+# mutated on its own. The two aggregates (class A in PBT.md) are `stationtrip`
+# (the station's trip and hints) and `policy` (the versioned interleaving
+# policy); `recommend` (candidate selection) and `travel` (distance model) are
+# pure and quick. Thresholds/workers/timeout live in .gremlins.yaml so both use
+# identical settings. A new package under internal/domain/ MUST be added here.
 MUTATION_FAST_PKGS := ./internal/domain/stationtrip ./internal/domain/recommend ./internal/domain/travel ./internal/domain/policy
 # The exhaustive scheduled run — kept in sync with the `mutation` CI job.
 MUTATION_FULL_PKG  := ./internal/domain
