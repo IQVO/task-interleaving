@@ -55,7 +55,7 @@ for example removing dead code), lower the threshold in the SAME PR with a
 dated comment explaining why — never silently.
 
 A new package under `internal/domain/` must be added to `MUTATION_FAST_PKGS` in
-the `Makefile` AND to the `mutation-fast` loop in `.github/workflows/ci.yml`.
+the `Makefile`, the single list the `mutation-fast` CI job runs through `make mutation`.
 
 ## Three real pitfalls that have each cost a real CI failure in this fleet
 
