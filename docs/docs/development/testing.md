@@ -22,7 +22,7 @@ Kafka, architecture fitness tests, and spec linting.
 | Integration (testcontainers) | 73 top-level functions behind `//go:build integration` (`TestMain` included): `cmd/api` 13, `cmd/a2a` 2, `cmd/mcp` 2, `inbound/kafka` 7, `outbound/analyticsstore` 5, `outbound/outbox` 8, `outbound/postgres` 36 | `make integration` |
 | Architecture fitness | 42 top-level test functions in `internal/architecture` (none skips) | `make arch-test` |
 | Load (tagged, not in CI) | 3 tests behind `//go:build load`: the recommender over a 1 000-task and a 10 000-task pool at PICK volume (`recommend` 2) and the full completion path (`usecases` 1), ADR 0012. They assert generous wall-clock limits (50 ms and 500 ms per call, 5 s end to end), not benchmarks | `make load` |
-| Mutation (gremlins) | efficacy 90, mutant coverage 90 (`.gremlins.yaml`); measured 100% / 100% on the four domain packages | `make mutation`, `make mutation-full` |
+| Mutation (gremlins) | efficacy 99, mutant coverage 93 (`.gremlins.yaml`), one run per domain package; measured 100 % efficacy on all four, mutator coverage 100 % except `policy` 93.55 % | `make mutation`, `make mutation-full` |
 | Spec linting (Spectral) | OpenAPI and AsyncAPI, `--fail-severity=warn` | CI `api-lint` |
 | Contract (schemathesis) | **none**: no schemathesis configuration and no CI job. Response shapes are checked against the OpenAPI document by a Go test instead (`internal/adapters/inbound/http/shape_test.go`) | none |
 | Evals | **none**: `EVALS.md` at the repo root is a copy of the harness template's note about agent evaluation on inventory-storage; it measures nothing in this repo | none |
@@ -57,9 +57,8 @@ scope and the mutation package list.
 | `make check-fast` | `fmt-check vet arch-test` plus `go test` of the packages changed vs `HEAD` | the agent Stop hook |
 | `make guide-lint` / `make harness-test` | `scripts/harness/guide_lint.py` / `scripts/harness/test_hook.py` | agent-guide checks, not product tests |
 
-A new package under `internal/domain/` must be added to `MUTATION_FAST_PKGS` **and**
-to the `for pkg in ...` loop of the `mutation-fast` CI job; the two lists are kept
-in sync by hand.
+A new package under `internal/domain/` must be added to `MUTATION_FAST_PKGS`, the
+single list: the `mutation-fast` CI job runs `make mutation`.
 
 ## Unit tests
 
@@ -155,11 +154,12 @@ hard-codes `localhost:9092`.
 ## Mutation testing
 
 `.gremlins.yaml` sets `workers: 1`, `timeout-coefficient: 30`, and the thresholds
-`efficacy: 90` and `mutant-coverage: 90`. Gremlins fails when the measured value is
+`efficacy: 99` and `mutant-coverage: 93`. Gremlins fails when the measured value is
 **less than or equal to** the threshold, so a threshold sits strictly below what the
-code achieves. The file records a measurement of 2026-10-17 on the four domain
-packages (`stationtrip`, `recommend`, `travel`, `policy`): efficacy 100% and
-mutator coverage 100% in each, with 0 lived mutants. Only the domain is mutated;
+code achieves. The file records a measurement of 2026-11-15, one `gremlins unleash`
+per package of `MUTATION_FAST_PKGS` (`stationtrip`, `recommend`, `travel`, `policy`):
+efficacy 100 % in each with 0 lived mutants, mutator coverage 100 % except `policy` at
+93.55 % (two not-covered mutants on a constant declaration, see `MUTATION.md`). Only the domain is mutated;
 use cases and adapters are not.
 
 The scheduled `mutation` job (Monday 06:00 UTC and on manual dispatch) mutates
@@ -167,6 +167,17 @@ The scheduled `mutation` job (Monday 06:00 UTC and on manual dispatch) mutates
 `scripts/coverage-quality.py` to flag functions with high line coverage and a
 surviving mutant. A failing scheduled run opens or refreshes a `harness:red` issue
 (`scripts/harness/red_issue.py`).
+
+## Model-based tests
+
+`PBT.md` (section "Model-based coverage") classifies every domain package and lists
+its property tests, following the fleet rule
+`.claude/rules/fleet/property-and-fuzz-testing.md`. The model-based rapid tests
+(`TestStationTripModelProp`, `TestPolicyChainModelProp`, `TestServiceModelProp`) each
+run random command sequences against an independent model and check every return,
+error, event and invariant, with a `...Coverage` twin that fails when an action never
+ran; they are what `mutation-fast` measures. `make prop` runs every property test at
+1000 checks per property (only the packages that import rapid).
 
 ## Architecture fitness tests
 
@@ -193,7 +204,7 @@ weekly (Monday 06:00 UTC, mutation and drift only) and on manual dispatch.
 | `test` | `go build ./...`, `go vet ./...`, then `make coverage` (90% gate); uploads `coverage.out` | always |
 | `bdd` | `go test ./... -run TestFeatures -v` | always |
 | `integration` | `go test -tags=integration ./... -race -count=1` (testcontainers boots Postgres and Kafka on the runner's Docker) | always |
-| `mutation-fast` | installs gremlins v0.6.0, then `gremlins unleash` on `stationtrip`, `recommend`, `travel`, `policy` | always; blocking |
+| `mutation-fast` | installs gremlins v0.6.0, then `make mutation`: `gremlins unleash` on each `MUTATION_FAST_PKGS` package (`stationtrip`, `recommend`, `travel`, `policy`) | always; blocking |
 | `mutation` | `gremlins unleash ./internal/domain --workers 1 --timeout-coefficient 30`, harness:red issue on failure | schedule and dispatch only |
 | `drift` | deadcode, `go mod tidy -diff`, knip in `web/`, coverage-quality; advisory | schedule and dispatch only |
 | `api-lint` | Spectral on `apis/openapi.yaml` (`.spectral.yaml`) and `apis/asyncapi.yaml` (`.spectral.asyncapi.yaml`), `--fail-severity=warn` | always |
