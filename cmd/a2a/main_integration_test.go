@@ -62,7 +62,7 @@ func TestA2AAgainstPostgres_ReadsWhatTheAPIWroteAndNeverWrites(t *testing.T) {
 	t.Cleanup(closeFn)
 
 	srv := httptest.NewServer(newRouter(inbounda2a.Handler(inbounda2a.NewExecutor(deps)),
-		inbounda2a.Card(inbounda2a.Config{AgentURL: testAgentURL, Version: "test"})))
+		inbounda2a.Card(inbounda2a.Config{AgentURL: testAgentURL, Version: "test"}), "task-interleaving-a2a", quietLogger()))
 	t.Cleanup(srv.Close)
 	client, err := a2aclient.NewFromCard(ctx, inbounda2a.Card(inbounda2a.Config{AgentURL: srv.URL + "/a2a", Version: "test"}))
 	if err != nil {

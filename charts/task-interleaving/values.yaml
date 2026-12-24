@@ -43,6 +43,29 @@ metrics:
     # The POD port the scraper dials: the api container's httpPort (8080).
     port: "8080"
 
+# deployment.environment.name of every resource attribute each binary
+# stamps (read by internal/telemetry as ENVIRONMENT; default "local").
+environment: "local"
+
+# OpenTelemetry Tier 1 of the fleet observability standard (ADR 0014, every
+# binary since ADR 0015): traces and metrics pushed over OTLP/gRPC to the
+# Collector by telemetry.Setup, next to the Prometheus reader that keeps GET
+# /metrics and the taskinterleaving_* series working on the api. While
+# enabled, EVERY component Deployment (api, mcp, a2a, projector, reports)
+# renders OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_SERVICE_NAME, SERVICE_VERSION and
+# ENVIRONMENT, and the chart owns those names (refused in any extraEnv list).
+# Export is non-blocking: a Collector that is down costs telemetry and nothing
+# else. otel.enabled=false renders none of the four, and the binary then falls
+# back to its own defaults (localhost:4317, version dev, environment local).
+otel:
+  enabled: true
+  endpoint: "otel-collector.observability.svc.cluster.local:4317"
+  # service.name of the api; the other components append their name
+  # (task-interleaving-mcp, -a2a, -projector, -reports).
+  serviceName: "task-interleaving"
+  # service.version. Empty falls back to image.tag, then to the chart appVersion.
+  serviceVersion: ""
+
 podSecurityContext:
   runAsNonRoot: true
   runAsUser: 1000
@@ -250,11 +273,15 @@ mcp:
     type: ClusterIP
     port: 8090
     targetPort: 8090
-  # Kong exposure: /api/mcp/task-interleaving -> Service :8090, prefix
+  # Agent Router exposure: /api/mcp/task-interleaving -> Service :8090, prefix
   # rewritten to /mcp. Needs the Gateway parentRef from warehouse-infra.
   route:
     enabled: false
     path: "/api/mcp/task-interleaving"
+    # Route timeout (HTTPRoute rule timeouts.request). "0s" disables it: Envoy's 15s
+    # default would cut MCP Streamable HTTP responses that stream over SSE.
+    timeouts:
+      request: "0s"
     parentRefs:
       - name: ""
         namespace: ""
@@ -286,11 +313,15 @@ a2a:
     type: ClusterIP
     port: 8093
     targetPort: 8093
-  # Kong exposure: /api/a2a/task-interleaving -> Service :8093, prefix
+  # Agent Router exposure: /api/a2a/task-interleaving -> Service :8093, prefix
   # rewritten to /. Needs the Gateway parentRef from warehouse-infra.
   route:
     enabled: false
     path: "/api/a2a/task-interleaving"
+    # Route timeout (HTTPRoute rule timeouts.request). "0s" disables it: Envoy's 15s
+    # default would cut long A2A calls and streamed (SSE) responses.
+    timeouts:
+      request: "0s"
     parentRefs:
       - name: ""
         namespace: ""

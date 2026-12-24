@@ -3,6 +3,7 @@
 {{- include "task-interleaving.requireConsumerGroups" . -}}
 {{- include "task-interleaving.requireGracePeriod" . -}}
 {{- include "task-interleaving.requireNoModeEnv" . -}}
+{{- include "task-interleaving.requireNoOtelEnv" (dict "root" . "env" .Values.extraEnv) -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -117,6 +118,11 @@ spec:
             {{- end }}
             - name: KAFKA_BROKERS
               value: {{ .Values.kafka.brokers | quote }}
+            {{- if .Values.otel.enabled }}
+            # The fleet observability standard's env contract (ADR 0014),
+            # chart-owned: refused in any extraEnv list above.
+            {{- include "task-interleaving.otelEnv" (dict "root" .) | nindent 12 }}
+            {{- end }}
             {{- range .Values.extraEnv }}
             - {{ toYaml . | nindent 14 | trim }}
             {{- end }}

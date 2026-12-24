@@ -1,11 +1,14 @@
 package main
 
 import (
+	"log/slog"
 	"net/http"
 
 	"github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/a2aproject/a2a-go/v2/a2asrv"
 	"github.com/go-chi/chi/v5"
+
+	"github.com/claudioed/task-interleaving/internal/adapters/inbound/obsmw"
 )
 
 // newRouter wraps the A2A handler in a small chi router so the binary is
@@ -20,9 +23,13 @@ import (
 //     "/a2a" (the fleet's <CTX>_A2A_ENDPOINT convention, mirroring cmd/mcp's
 //     dual "/mcp" mount).
 //
+// The fleet observability middleware (ADR 0015) wraps every route; /healthz
+// is excluded from spans and the duration histogram.
+//
 // No auth middleware is ever added here (TestNoAuthMiddlewareReintroduced).
-func newRouter(a2aHandler http.Handler, card *a2a.AgentCard) http.Handler {
+func newRouter(a2aHandler http.Handler, card *a2a.AgentCard, serviceName string, logger *slog.Logger) http.Handler {
 	r := chi.NewRouter()
+	obsmw.Use(r, serviceName, logger, nil)
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)

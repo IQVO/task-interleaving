@@ -1,0 +1,36 @@
+# task-interleaving 2.0.5 (v2.0.5, 6dfcaa1) - System Assets & Interaction Standard v0.4
+apiVersion: warehouse/application/v1
+application:
+  id: task-interleaving
+  name: Task Interleaving
+  kind: bounded-context
+  version: 2.0.5
+  description: Task Interleaving — ranks the open tasks of a site by travel distance when a station completes
+    a task and issues an advisory hint; publishes Interleaving events on warehouse.task-interleaving.events
+    and warehouse.task-interleaving.analytics
+  repository: https://github.com/IQVO/task-interleaving
+  owners:
+  - claudioed
+  lifecycle: production
+subdomain:
+  id: wes
+  name: WES
+  summary: 'Warehouse Execution System: planning, releasing and executing work on the floor.'
+boundedContext:
+  id: task-interleaving
+  name: Task Interleaving
+  classification: Supporting
+  tier: WES
+  purpose: 'Advisory next-task hints that chain compatible tasks by travel distance, keeping fulfillment-execution
+    pull-based: hints are offered, never imposed.'
+  publishes:
+  - warehouse.task-interleaving.analytics
+  - warehouse.task-interleaving.events
+tags:
+- stationtrip
+- policy
+- hint
+- station
+- recommendation
+assets: system-assets.yaml
+interactions: interactions.yaml

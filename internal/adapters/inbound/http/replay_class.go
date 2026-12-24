@@ -1,5 +1,7 @@
 package http
 
+import "context"
+
 // replayClass is what the Idempotency-Key middleware does with the refusal of
 // a retried request (ADR 0013, fleet rule .claude/rules/fleet/idempotency-and-outbox.md).
 // Every problem type declares exactly one on its catalogue entry (errors.go);
@@ -29,3 +31,19 @@ const (
 // replayMarker is implemented by the middleware's capturing writer: the error
 // writer tells it the class of the problem it is about to write.
 type replayMarker interface{ MarkReplay(replayClass) }
+
+// replayMarkerKey is the context key the Idempotency-Key middleware binds its
+// capturing writer under. The observability middleware of the fleet standard
+// (otelchi, the request-duration histogram, the request logger, ADR 0014)
+// wraps the ResponseWriter without forwarding the interfaces the wrapped
+// writer implements, so a problem writer that is not the capturing writer
+// itself — the middleware wrapped somewhere further out — still finds it
+// through the request context. The context value exists only while the fresh
+// path runs the handler; a replay never re-enters it.
+type replayMarkerKey struct{}
+
+// markerFromContext returns the capturing writer bound into ctx, if any.
+func markerFromContext(ctx context.Context) replayMarker {
+	m, _ := ctx.Value(replayMarkerKey{}).(replayMarker)
+	return m
+}

@@ -1,6 +1,7 @@
 // Command api is task-interleaving's composition root: it wires env config
 // into adapters, adapters into use cases, and use cases into the HTTP router,
-// the two Kafka consumers, the hint-expiry worker and the outbox relay.
+// the two Kafka consumers, the hint-expiry worker, the idempotency retention
+// purge and the outbox relay.
 // Nothing else in the module imports it.
 //
 // Postgres and Kafka are the ONLY runtime (ADR 0006): there is no in-memory
@@ -30,6 +31,12 @@
 //	HTTP_ADDR                 listen address (default :8080)
 //	SHUTDOWN_DRAIN_DELAY      wait after flipping /readyz before closing (default 5s)
 //	LOG_LEVEL                 debug | info | warn | error (default info)
+//	OTEL_SERVICE_NAME         service.name of spans and metrics (default task-interleaving; ADR 0014)
+//	OTEL_EXPORTER_OTLP_ENDPOINT
+//	                          Collector OTLP/gRPC endpoint, host:port or URL
+//	                          (default localhost:4317; export is non-blocking)
+//	SERVICE_VERSION           service.version (default dev)
+//	ENVIRONMENT               deployment.environment.name (default local)
 //
 // /readyz is the drain gate AND a Postgres ping AND a Kafka metadata check
 // (a broker answers a metadata request that names no topic: reachability
@@ -48,7 +55,6 @@ import (
 
 	inboundhttp "github.com/claudioed/task-interleaving/internal/adapters/inbound/http"
 	outboundkafka "github.com/claudioed/task-interleaving/internal/adapters/outbound/kafka"
-	"github.com/claudioed/task-interleaving/internal/telemetry"
 )
 
 // shutdownTimeout bounds the HTTP server's graceful drain.
@@ -79,6 +85,17 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Telemetry starts after the configuration check (a configuration error
+	// must still fail fast, never wait on a telemetry flush) and before the
+	// router is built: otelchimetric binds the global MeterProvider when the
+	// router is constructed (ADR 0014). flushTelemetry is deferred FIRST so
+	// it runs LAST, after the HTTP drain and the workers have stopped.
+	telemetryCfg := loadTelemetryEnv(os.Getenv)
+	flushTelemetry, metrics, err := startTelemetry(logger, telemetryCfg)
+	if err != nil {
+		return err
+	}
+	defer flushTelemetry()
 	// closeAdapters (pool.Close) is deferred FIRST so it runs LAST, after the
 	// HTTP drain and the workers have stopped.
 	ad, closeAdapters, err := buildAdapters(ctx, cfg.databaseURL, cfg.migrationsURL, logger)
@@ -89,20 +106,21 @@ func run(ctx context.Context) error {
 	logTopics(logger, cfg.brokers)
 
 	readiness := buildReadiness(ad, outboundkafka.NewBrokerCheck(cfg.brokers).Check)
-	metrics, err := telemetry.PrometheusMetrics()
-	if err != nil {
-		return err
-	}
+	apiServer := buildServer(ad, readiness, metrics)
+	apiServer.ServiceName = telemetryCfg.serviceName
 	httpServer := &http.Server{
 		Addr:              getenv("HTTP_ADDR", ":8080"),
-		Handler:           inboundhttp.NewRouter(buildServer(ad, readiness, metrics)),
+		Handler:           inboundhttp.NewRouter(apiServer),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	// Stop order: the consumers go first (they enqueue outbox rows while they
-	// drain), then the expiry worker (it enqueues rows too), and the relay
-	// last so nothing committed before it is stranded.
+	// drain), then the expiry worker (it enqueues rows too), then the
+	// idempotency retention purge (it commits only deletions of expired key
+	// rows and owns no outbox row), and the relay last so nothing committed
+	// before it is stranded.
 	workers := startConsumers(ad, cfg.brokers, cfg.consumers, logger)
 	workers = append(workers, startExpiryWorker(ad.expireHints(), cfg.expiryEvery, logger))
+	workers = append(workers, startIdempotencyPurge(ad.idempotencyStore, ad.clock, logger))
 	relay, err := startOutboxRelay(ad.outbox, cfg.brokers, logger)
 	if err != nil {
 		stopWorkers(logger, workers)
@@ -114,9 +132,9 @@ func run(ctx context.Context) error {
 // serveUntilSignal runs httpServer until SIGINT/SIGTERM, until ctx is
 // cancelled, or until a listen error, then shuts down in the fleet order: (1)
 // /readyz flips to 503, (2) wait the drain delay, (3) drain HTTP, (4) stop and
-// await the workers in the order given (consumers, expiry worker, relay LAST so
-// nothing committed above is stranded); the caller's deferred pool.Close runs
-// after all of it.
+// await the workers in the order given (consumers, expiry worker, idempotency
+// retention purge, relay LAST so nothing committed above is stranded); the
+// caller's deferred pool.Close runs after all of it.
 func serveUntilSignal(ctx context.Context, logger *slog.Logger, httpServer *http.Server, readiness *inboundhttp.Readiness, workers []*worker) error {
 	errCh := make(chan error, 1)
 	go func() {

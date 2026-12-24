@@ -40,7 +40,7 @@ func decodeJSON(r *http.Request, dest any) error {
 	if err := dec.Decode(dest); err != nil {
 		return fmt.Errorf("%w: %w", errMalformedRequest, err)
 	}
-	if dec.More() {
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return fmt.Errorf("%w: trailing data after the JSON body", errMalformedRequest)
 	}
 	return nil
@@ -64,6 +64,8 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 // class reaching the middleware.
 func writeProblem(w http.ResponseWriter, r *http.Request, p problem, detail string) {
 	if m, ok := w.(replayMarker); ok {
+		m.MarkReplay(p.class)
+	} else if m := markerFromContext(r.Context()); m != nil {
 		m.MarkReplay(p.class)
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
@@ -89,7 +91,7 @@ func recoverPanic(next http.Handler) http.Handler {
 			if err, ok := rec.(error); ok && errors.Is(err, http.ErrAbortHandler) {
 				panic(rec)
 			}
-			slog.ErrorContext(r.Context(), "handler panicked", "panic", rec, "method", logSafe(r.Method), "path", logSafe(r.URL.Path))
+			slog.ErrorContext(r.Context(), "handler panicked", "panic", logReplacer.Replace(fmt.Sprint(rec)), "method", logSafe(r.Method), "path", logSafe(r.URL.Path))
 			writeProblem(w, r, internalProblem, "an unexpected error occurred")
 		}()
 		next.ServeHTTP(w, r)

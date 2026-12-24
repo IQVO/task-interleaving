@@ -20,6 +20,8 @@
 //	DATABASE_URL             REQUIRED. Postgres DSN (the service database cmd/api owns)
 //	MIGRATIONS_DATABASE_URL  direct DSN for the boot migrations (default DATABASE_URL)
 //	LOG_LEVEL                debug | info | warn | error (default info)
+//	OTEL_EXPORTER_OTLP_ENDPOINT  Collector OTLP/gRPC endpoint (default localhost:4317); OTEL_SERVICE_NAME, SERVICE_VERSION and
+//	                          ENVIRONMENT complete the telemetry contract (ADR 0015, cmd/mcp/telemetry.go)
 package main
 
 import (
@@ -37,6 +39,7 @@ import (
 	"github.com/claudioed/task-interleaving/internal/adapters/outbound/postgres"
 	"github.com/claudioed/task-interleaving/internal/application/usecases"
 	"github.com/claudioed/task-interleaving/internal/bootretry"
+	"github.com/claudioed/task-interleaving/internal/telemetry"
 )
 
 // shutdownTimeout bounds the HTTP server's graceful drain.
@@ -58,6 +61,19 @@ func run() error {
 	slog.SetDefault(logger)
 
 	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		return errNoDatabase
+	}
+	// Telemetry starts after the configuration check (a configuration error
+	// must still fail fast, never wait on a telemetry flush) and before the
+	// router is built: otelchimetric binds the global MeterProvider when the
+	// router is constructed (ADR 0015). Deferred FIRST so it runs LAST.
+	telemetryCfg := loadTelemetryEnv(os.Getenv)
+	flushTelemetry, err := startTelemetry(logger, telemetryCfg)
+	if err != nil {
+		return err
+	}
+	defer flushTelemetry()
 	deps, closeAdapters, err := buildDeps(context.Background(), logger, databaseURL, getenv("MIGRATIONS_DATABASE_URL", databaseURL))
 	if err != nil {
 		return err
@@ -66,7 +82,7 @@ func run() error {
 
 	srv := &http.Server{
 		Addr:              getenv("MCP_ADDR", ":8090"),
-		Handler:           newRouter(inboundmcp.Handler(inboundmcp.NewServer(deps))),
+		Handler:           newRouter(inboundmcp.Handler(inboundmcp.NewServer(deps)), telemetryCfg.serviceName, logger),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	return serveMCP(logger, srv)
@@ -155,7 +171,7 @@ func newLogger(level string) *slog.Logger {
 	default:
 		lvl = slog.LevelInfo
 	}
-	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl}))
+	return slog.New(telemetry.WithTraceContext(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl})))
 }
 
 func getenv(key, fallback string) string {

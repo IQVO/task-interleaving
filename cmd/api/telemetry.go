@@ -1,0 +1,75 @@
+package main
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/claudioed/task-interleaving/internal/telemetry"
+)
+
+// defaultServiceName is the OTEL_SERVICE_NAME default: the name every span,
+// metric and Loki `app` label of this binary carries.
+const defaultServiceName = "task-interleaving"
+
+// telemetryFlushTimeout bounds the final export attempt. Without a deadline the
+// exporter would retry against an unreachable Collector and stretch a shutdown
+// out well past what an orchestrator will wait for.
+const telemetryFlushTimeout = 5 * time.Second
+
+// telemetryEnv is the observability part of the environment.
+//
+//	OTEL_SERVICE_NAME            service.name of spans and metrics (default task-interleaving)
+//	OTEL_EXPORTER_OTLP_ENDPOINT  Collector OTLP/gRPC endpoint, host:port or URL (default telemetry.DefaultEndpoint)
+//	SERVICE_VERSION              service.version (default telemetry.DefaultServiceVersion)
+//	ENVIRONMENT                  deployment.environment.name, read by telemetry.Setup
+type telemetryEnv struct {
+	serviceName    string
+	serviceVersion string
+	otlpEndpoint   string
+}
+
+func loadTelemetryEnv(env func(string) string) telemetryEnv {
+	return telemetryEnv{
+		serviceName:    orDefault(env("OTEL_SERVICE_NAME"), defaultServiceName),
+		serviceVersion: orDefault(env("SERVICE_VERSION"), telemetry.DefaultServiceVersion),
+		otlpEndpoint:   orDefault(env("OTEL_EXPORTER_OTLP_ENDPOINT"), telemetry.DefaultEndpoint),
+	}
+}
+
+func orDefault(v, fallback string) string {
+	if v != "" {
+		return v
+	}
+	return fallback
+}
+
+// startTelemetry brings OpenTelemetry up (ADR 0014) and returns the flush func
+// to defer plus the GET /metrics handler to mount on the router: telemetry.Setup
+// installs ONE MeterProvider that carries both the OTLP/gRPC reader (traces and
+// metrics to the Collector) and the Prometheus reader, so the taskinterleaving_*
+// series the dashboards scrape keep flowing while the Tier 1 signals are added.
+// Export is non-blocking: an unreachable Collector costs telemetry, never
+// availability. A failed flush is logged, never returned: turning that into a
+// non-zero exit would make every clean shutdown look like a crash.
+//
+// It must run before the HTTP router is built: otelchimetric binds the global
+// MeterProvider when the router is constructed.
+func startTelemetry(logger *slog.Logger, cfg telemetryEnv) (func(), http.Handler, error) {
+	shutdown, metrics, err := telemetry.Setup(context.Background(), cfg.serviceName, cfg.serviceVersion, cfg.otlpEndpoint)
+	if err != nil {
+		return nil, nil, err
+	}
+	logger.Info("telemetry configured",
+		"service_name", cfg.serviceName,
+		"otlp_endpoint", cfg.otlpEndpoint,
+	)
+	return func() {
+		flushCtx, cancel := context.WithTimeout(context.Background(), telemetryFlushTimeout)
+		defer cancel()
+		if err := shutdown(flushCtx); err != nil {
+			logger.Warn("telemetry flush failed on shutdown", "error", err)
+		}
+	}, metrics, nil
+}

@@ -1,0 +1,67 @@
+{
+  "supportedInterfaces": [
+    {
+      "url": "http://task-interleaving-a2a.warehouse-systems.svc.cluster.local:8093/",
+      "protocolBinding": "JSONRPC",
+      "protocolVersion": "1.0"
+    }
+  ],
+  "capabilities": {
+    "pushNotifications": false,
+    "streaming": false
+  },
+  "defaultInputModes": [
+    "application/json",
+    "text/plain"
+  ],
+  "defaultOutputModes": [
+    "application/json",
+    "text/plain"
+  ],
+  "description": "Task Interleaving agent for the Warehouse Execution System (read-only, advisory): tells which interleaving hint a station currently holds and which open tasks it ranks next by travel detour, and gives a site's interleaving overview (its declared policy and how its most recent hints ended). A hint is a suggestion for which open task to take next, never an assignment. It changes nothing: declaring a policy is a REST operation of task-interleaving, and hints are issued and retired by the service itself.",
+  "name": "task-interleaving",
+  "provider": {
+    "organization": "IQVO",
+    "url": "https://github.com/IQVO/task-interleaving"
+  },
+  "skills": [
+    {
+      "description": "Read where one station stands and what it should take next: its site, its position (location code and the point in metres when the geometry is known), the last task it completed and when, and the hint it currently holds, if any, with its ranked candidate tasks (rank, taskId, taskType, location, detourM). Advisory only: a hint never assigns or claims a task. A station that never recorded a completion is answered as station-not-found (404).",
+      "examples": [
+        "{\"skill\":\"station_hint_status\",\"arguments\":{\"stationId\":\"STN-07\"}}"
+      ],
+      "id": "station_hint_status",
+      "inputModes": [
+        "application/json"
+      ],
+      "name": "Interleaving hint status of a station",
+      "tags": [
+        "interleaving",
+        "station",
+        "hint",
+        "read",
+        "authority:L1"
+      ]
+    },
+    {
+      "description": "Read how interleaving is set up and behaving at one site: the policy the site declared (maxDetourM, maxCandidates, hintTtlSeconds, eligibleTaskTypes, verticalWeight, version, declaredAt) and its most recent hints, newest first, with how each ended (Active, Consumed, Expired or Superseded) and a count per state. limit (optional, 1..20, default 5) sizes the recent-hint window. A site that never declared a policy is inert (no hint is ever issued for it) and is answered as policy-not-found (404).",
+      "examples": [
+        "{\"skill\":\"site_interleaving_overview\",\"arguments\":{\"siteId\":\"SITE-1\"}}",
+        "{\"skill\":\"site_interleaving_overview\",\"arguments\":{\"siteId\":\"SITE-1\",\"limit\":10}}"
+      ],
+      "id": "site_interleaving_overview",
+      "inputModes": [
+        "application/json"
+      ],
+      "name": "Interleaving overview of a site",
+      "tags": [
+        "interleaving",
+        "site",
+        "policy",
+        "read",
+        "authority:L1"
+      ]
+    }
+  ],
+  "version": "1.0.0"
+}

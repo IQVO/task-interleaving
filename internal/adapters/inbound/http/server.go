@@ -1,11 +1,13 @@
 // Package http is the REST inbound adapter: every route of apis/openapi.yaml
 // on a chi router, RFC 7807 problem documents for every error, the
 // Idempotency-Key middleware of the POST and the liveness/readiness
-// endpoints. It has no auth middleware (fleet decision 2026-09-11;
-// internal/architecture's TestNoAuthMiddlewareReintroduced).
+// endpoints. Its middleware stack is the fleet observability standard
+// (useObservability, ADR 0014). It has no auth middleware (fleet decision
+// 2026-09-11; internal/architecture's TestNoAuthMiddlewareReintroduced).
 package http
 
 import (
+	"log/slog"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -33,13 +35,20 @@ type Server struct {
 	// exporter of cmd/api over the telemetry instruments. nil (handler unit
 	// tests) leaves the route out.
 	Metrics http.Handler
+	// Logger receives the request log (slog.Default when nil).
+	Logger *slog.Logger
+	// ServiceName names the server spans and the HTTP metrics; empty means
+	// DefaultServiceName.
+	ServiceName string
 }
 
 // NewRouter builds the chi router for every operation of apis/openapi.yaml
-// (.claude/rules/rest-api.md) and nothing else.
+// (.claude/rules/rest-api.md) and nothing else. Its middleware is the fleet
+// observability standard (useObservability, ADR 0014); telemetry.Setup must
+// have run before this call.
 func NewRouter(s *Server) http.Handler {
 	r := chi.NewRouter()
-	r.Use(recoverPanic)
+	useObservability(r, orDefault(s.ServiceName, DefaultServiceName), s.Logger)
 
 	r.Get("/healthz", handleHealthz)
 	r.Get("/readyz", s.handleReadyz)

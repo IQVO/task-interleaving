@@ -147,7 +147,7 @@ func assertSeededReads(t *testing.T, session *sdk.ClientSession) {
 		if err != nil || res.IsError {
 			t.Fatalf("%s: err=%v res=%+v", name, err, res)
 		}
-		return res.StructuredContent.(map[string]any)
+		return plainJSON(res.StructuredContent.(map[string]any))
 	}
 
 	pol := call("get_site_policy", map[string]any{"siteId": "SITE-1"})

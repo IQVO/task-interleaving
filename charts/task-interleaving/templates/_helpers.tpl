@@ -136,6 +136,43 @@ be injected through extraEnv either.
 {{- end -}}
 
 {{/*
+The four OpenTelemetry variables EVERY component Deployment renders while
+otel.enabled (ADR 0014 for the api, ADR 0015 for the rest): OTEL_EXPORTER_OTLP_ENDPOINT,
+OTEL_SERVICE_NAME, SERVICE_VERSION (empty serviceVersion falls back to image.tag,
+then to the chart appVersion) and ENVIRONMENT. Args: root context and, for a
+non-api component, its short name ("mcp", "a2a", "projector", "reports"):
+OTEL_SERVICE_NAME is then <otel.serviceName>-<component>, the default each
+binary falls back to on its own (task-interleaving-mcp, ...), so a Collector
+tells the pods apart. The api passes no component and keeps otel.serviceName.
+*/}}
+{{- define "task-interleaving.otelEnv" -}}
+- name: OTEL_EXPORTER_OTLP_ENDPOINT
+  value: {{ .root.Values.otel.endpoint | quote }}
+- name: OTEL_SERVICE_NAME
+  value: {{ ternary (printf "%s-%s" .root.Values.otel.serviceName .component) .root.Values.otel.serviceName (not (empty .component)) | quote }}
+- name: SERVICE_VERSION
+  value: {{ .root.Values.otel.serviceVersion | default .root.Values.image.tag | default .root.Chart.AppVersion | quote }}
+- name: ENVIRONMENT
+  value: {{ .root.Values.environment | quote }}
+{{- end -}}
+
+{{/*
+The four OpenTelemetry variables are chart-owned while otel.enabled: an
+extraEnv entry of that name would duplicate the rendered one and, in a
+Deployment, the last duplicate wins silently. Args: root context and the
+extraEnv list.
+*/}}
+{{- define "task-interleaving.requireNoOtelEnv" -}}
+{{- if .root.Values.otel.enabled -}}
+{{- range .env -}}
+{{- if has (toString .name) (list "OTEL_EXPORTER_OTLP_ENDPOINT" "OTEL_SERVICE_NAME" "SERVICE_VERSION" "ENVIRONMENT") -}}
+{{- fail (printf "extraEnv sets %s — it is chart-owned while otel.enabled: set otel.endpoint, otel.serviceName, otel.serviceVersion or environment instead (ADR 0014, 0015)." .name) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Comma-joined names of this chart's enabled KongPlugins, for the
 konghq.com/plugins annotation on the HTTPRoute this chart renders.
 Empty string (annotation omitted) when none are enabled.
