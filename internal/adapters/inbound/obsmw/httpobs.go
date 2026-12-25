@@ -16,10 +16,10 @@ import (
 	"github.com/claudioed/task-interleaving/internal/adapters/inbound/requestlog"
 )
 
-// probePath is the liveness probe: it fires every few seconds per pod, so it
-// is excluded from spans and the RED histogram (dashboards and traces stay
-// free of health-check noise).
-const probePath = "/healthz"
+// isProbe reports the liveness and readiness probes: they fire every few
+// seconds per pod, so they are excluded from spans and the RED histogram
+// (dashboards and traces stay free of health-check noise).
+func isProbe(path string) bool { return path == "/healthz" || path == "/readyz" }
 
 // Use installs the standard on r, in the order the standard fixes, outermost
 // first: RequestID, otelchi (the server span, named after the chi route
@@ -36,12 +36,12 @@ func Use(r *chi.Mux, serviceName string, logger *slog.Logger, recoverer func(htt
 	}
 	r.Use(middleware.RequestID)
 	r.Use(otelchi.Middleware(serviceName, otelchi.WithChiRoutes(r),
-		otelchi.WithFilter(func(r *http.Request) bool { return r.URL.Path != probePath })))
+		otelchi.WithFilter(func(r *http.Request) bool { return !isProbe(r.URL.Path) })))
 	requestDuration := otelchimetric.NewServerRequestDuration(otelchimetric.NewBaseConfig(serviceName))
 	r.Use(func(next http.Handler) http.Handler {
 		instrumented := requestDuration(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			if req.URL.Path == probePath {
+			if isProbe(req.URL.Path) {
 				next.ServeHTTP(w, req)
 				return
 			}

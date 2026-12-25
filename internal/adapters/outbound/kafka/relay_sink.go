@@ -6,6 +6,7 @@ import (
 
 	kafkago "github.com/segmentio/kafka-go"
 
+	"github.com/claudioed/task-interleaving/internal/adapters/kafka/producerspan"
 	"github.com/claudioed/task-interleaving/internal/application/outbox"
 )
 
@@ -49,7 +50,17 @@ func (s *RelaySink) Send(ctx context.Context, msgs ...outbox.Message) error {
 		}
 		out[i] = kafkago.Message{Topic: m.Topic, Key: m.Key, Value: m.Value, Headers: headers}
 	}
-	if err := s.writer.WriteMessages(ctx, out...); err != nil {
+	// One producer span per message, a child of the trace its outbox row stored.
+	ends := make([]func(error), len(out))
+	for i := range out {
+		parent := producerspan.Stored(ctx, &out[i])
+		ends[i] = producerspan.Start(parent, out[i].Topic, &out[i])
+	}
+	err := s.writer.WriteMessages(ctx, out...)
+	for _, end := range ends {
+		end(err)
+	}
+	if err != nil {
 		return fmt.Errorf("kafka relay sink: write %d message(s): %w", len(out), err)
 	}
 	return nil

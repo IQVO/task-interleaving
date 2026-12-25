@@ -2,6 +2,7 @@ package kafka
 
 import (
 	"context"
+	"errors"
 
 	kafkago "github.com/segmentio/kafka-go"
 	"go.opentelemetry.io/otel"
@@ -38,11 +39,32 @@ func traced(handle messageHandler) messageHandler {
 		defer span.End()
 		err := handle(ctx, msg)
 		if err != nil {
-			span.RecordError(err)
-			span.SetStatus(codes.Error, err.Error())
+			desc := sanitizeErr(err)
+			span.RecordError(errors.New(desc))
+			span.SetStatus(codes.Error, desc)
+			return &spanError{error: err, span: span.SpanContext()}
 		}
-		return err
+		return nil
 	}
+}
+
+// spanError is a handling failure that remembers its consume span, so the
+// run loop's log lines and the dead-letter publish, which happen after the span
+// ended, still correlate with it.
+type spanError struct {
+	error
+	span trace.SpanContext
+}
+
+func (e *spanError) Unwrap() error { return e.error }
+
+// withSpanOf puts the consume span of err, when it has one, into ctx.
+func withSpanOf(ctx context.Context, err error) context.Context {
+	var se *spanError
+	if errors.As(err, &se) && se.span.IsValid() {
+		return trace.ContextWithSpanContext(ctx, se.span)
+	}
+	return ctx
 }
 
 // headerCarrier adapts a kafka-go header slice to propagation.TextMapCarrier

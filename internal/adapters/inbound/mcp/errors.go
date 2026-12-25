@@ -1,10 +1,12 @@
 package mcp
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 
+	"github.com/claudioed/task-interleaving/internal/application/errdesc"
 	"github.com/claudioed/task-interleaving/internal/application/repository"
 	"github.com/claudioed/task-interleaving/internal/application/usecases"
 	"github.com/claudioed/task-interleaving/internal/domain/policy"
@@ -51,10 +53,10 @@ func toolError(slug, detail string) error {
 // sees. Typed errors are prefixed with their REST slug and keep their
 // message; anything else is logged and reported generically so
 // infrastructure details (DSNs, SQL) never reach the model.
-func mapError(err error) error {
+func mapError(ctx context.Context, err error) error {
 	if slug, ok := slugFor(err); ok {
 		return toolError(slug, err.Error())
 	}
-	slog.Error("mcp tool failed with an unexpected error", "error", logReplacer.Replace(err.Error()))
+	slog.ErrorContext(ctx, "mcp tool failed with an unexpected error", "error", errdesc.Describe(err))
 	return toolError("internal-error", "an unexpected internal error occurred")
 }
