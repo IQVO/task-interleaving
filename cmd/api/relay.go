@@ -7,6 +7,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/claudioed/task-interleaving/internal/application/errdesc"
+
 	"github.com/claudioed/task-interleaving/internal/adapters/inbound/expiry"
 	outboundkafka "github.com/claudioed/task-interleaving/internal/adapters/outbound/kafka"
 	outboxrelay "github.com/claudioed/task-interleaving/internal/adapters/outbound/outbox"
@@ -39,12 +41,12 @@ func startOutboxRelay(store outboxrelay.Store, brokers []string, logger *slog.Lo
 	return launch("outbox-relay", func(ctx context.Context) {
 		defer func() {
 			if err := sink.Close(); err != nil {
-				logger.Error("kafka relay sink close failed", "error", err)
+				logger.Error("kafka relay sink close failed", "error", errdesc.Describe(err))
 			}
 		}()
 		logger.Info("outbox relay running", "interval", interval, "max_attempts", maxAttempts, "brokers", brokers)
 		if err := relay.Run(ctx); !errors.Is(err, context.Canceled) {
-			logger.Error("outbox relay stopped", "error", err)
+			logger.Error("outbox relay stopped", "error", errdesc.Describe(err))
 		}
 	}), nil
 }
@@ -58,7 +60,7 @@ func startExpiryWorker(sweeper expiry.Sweeper, interval time.Duration, logger *s
 	return launch("hint-expiry", func(ctx context.Context) {
 		logger.Info("hint expiry worker running", "interval", interval.String())
 		if err := w.Run(ctx); !errors.Is(err, context.Canceled) {
-			logger.Error("hint expiry worker stopped", "error", err)
+			logger.Error("hint expiry worker stopped", "error", errdesc.Describe(err))
 		}
 	})
 }

@@ -42,6 +42,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/claudioed/task-interleaving/internal/application/errdesc"
+
 	inbounda2a "github.com/claudioed/task-interleaving/internal/adapters/inbound/a2a"
 	"github.com/claudioed/task-interleaving/internal/adapters/outbound/postgres"
 	"github.com/claudioed/task-interleaving/internal/application/usecases"
@@ -103,7 +105,7 @@ func parseAgentURL(raw string) (string, error) {
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("a2a server exited with error", "error", err)
+		slog.Error("a2a server exited with error", "error", errdesc.Describe(err))
 		os.Exit(1)
 	}
 }

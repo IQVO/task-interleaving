@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/claudioed/task-interleaving/internal/application/errdesc"
+
 	"github.com/claudioed/task-interleaving/internal/telemetry"
 )
 
@@ -69,7 +71,7 @@ func startTelemetry(logger *slog.Logger, cfg telemetryEnv) (func(), http.Handler
 		flushCtx, cancel := context.WithTimeout(context.Background(), telemetryFlushTimeout)
 		defer cancel()
 		if err := shutdown(flushCtx); err != nil {
-			logger.Warn("telemetry flush failed on shutdown", "error", err)
+			logger.Warn("telemetry flush failed on shutdown", "error", errdesc.Describe(err))
 		}
 	}, metrics, nil
 }

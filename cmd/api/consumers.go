@@ -8,6 +8,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/claudioed/task-interleaving/internal/application/errdesc"
+
 	inboundkafka "github.com/claudioed/task-interleaving/internal/adapters/inbound/kafka"
 	"github.com/claudioed/task-interleaving/internal/application/usecases"
 )
@@ -147,12 +149,12 @@ func runConsumer(consumer *inboundkafka.Consumer, p plannedConsumer, brokers []s
 	return launch(p.env.modeEnv, func(ctx context.Context) {
 		defer func() {
 			if err := consumer.Close(); err != nil {
-				logger.Error("consumer close failed", "consumer", consumer.Name, "error", err)
+				logger.Error("consumer close failed", "consumer", consumer.Name, "error", errdesc.Describe(err))
 			}
 		}()
 		logger.Info("consumer running", "consumer", consumer.Name, "topic", consumer.Topic, "group_id", p.group, "brokers", brokers)
 		supervise(ctx, consumer.Run, consumerRestartDelay, func(err error) {
-			logger.Error("consumer stopped; restarting", "consumer", consumer.Name, "error", err, "restart_in", consumerRestartDelay.String())
+			logger.Error("consumer stopped; restarting", "consumer", consumer.Name, "error", errdesc.Describe(err), "restart_in", consumerRestartDelay.String())
 		})
 	})
 }
