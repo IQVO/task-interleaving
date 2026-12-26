@@ -91,7 +91,7 @@ message. Since ADR 0015 `cmd/mcp`, `cmd/a2a`, `cmd/ti-projector` and
 `cmd/ti-reports` call `Setup` too (service names `task-interleaving-mcp`, `-a2a`,
 `-projector`, `-reports`). The three HTTP binaries carry the api's middleware
 (server span per route, `http.server.request.duration`, trace-correlated request
-log; `/healthz` untraced), and both Kafka consumers wrap each handling attempt in
+log; `/healthz` and `/readyz` untraced), and both Kafka consumers wrap each handling attempt in
 a `kafka.consume <topic>` span (kind Consumer, `messaging.system`,
 `messaging.destination.name`, `messaging.operation.name`) whose parent is the
 producer's span, read from the message's `traceparent` header; a message with no
@@ -108,6 +108,13 @@ exists for a write that arrives over HTTP (the REST API) and for a row inserted
 by a use case running inside a consume span (the consumers continue the
 producer's trace; that second path holds by construction and has no end-to-end
 test).
+
+Since ADR 0016 there are also otelpgx query spans and pool stats on every
+pgxpool (no bound values, no PostgreSQL error message), one `kafka.publish
+<topic>` producer span per relayed or dead-lettered message, and one span per
+MCP tool call (`mcp.tool <name>`). Unadvertised tool and skill names report as
+`unknown`. Error texts in logs and spans never quote payload or row values:
+PostgreSQL errors appear as their SQLSTATE.
 
 ## Logs
 

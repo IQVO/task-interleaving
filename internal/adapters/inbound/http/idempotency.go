@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/claudioed/task-interleaving/internal/application/errdesc"
+
 	"github.com/claudioed/task-interleaving/internal/application/ports"
 	"github.com/claudioed/task-interleaving/internal/application/repository"
 )
@@ -313,7 +315,7 @@ func (m *Idempotency) finishRejected(w http.ResponseWriter, r *http.Request, key
 		err = m.Store.Save(r.Context(), rec, m.notBefore())
 	}
 	if err != nil {
-		m.Logger.WarnContext(r.Context(), "idempotency: answer not stored", "error", logReplacer.Replace(err.Error()))
+		m.Logger.WarnContext(r.Context(), "idempotency: answer not stored", "error", errdesc.Describe(err))
 		flush(w, out)
 		return
 	}
@@ -340,7 +342,7 @@ func (m *Idempotency) finishRejected(w http.ResponseWriter, r *http.Request, key
 func (m *Idempotency) finishUnstored(w http.ResponseWriter, r *http.Request, key, fp string, out *capture) {
 	stored, found, err := m.Store.Lookup(r.Context(), key, m.notBefore())
 	if err != nil {
-		m.Logger.WarnContext(r.Context(), "idempotency: re-read before an unstored refusal failed", "error", logReplacer.Replace(err.Error()))
+		m.Logger.WarnContext(r.Context(), "idempotency: re-read before an unstored refusal failed", "error", errdesc.Describe(err))
 	} else if found {
 		replay(w, r, stored, fp)
 		return

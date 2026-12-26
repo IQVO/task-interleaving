@@ -164,27 +164,27 @@ func (c *AnalyticsConsumer) HandleMessage(ctx context.Context, msg kafkago.Messa
 // report.Event. Every error is deterministic (the same bytes can never pass).
 func toReportEvent(kind report.Kind, evt ce.Event) (report.Event, error) {
 	var d analyticsData
-	if err := evt.DataAs(&d); err != nil {
+	if err := dataAs(evt, &d); err != nil {
 		return report.Event{}, fmt.Errorf("decode %s data: %w", kind, err)
 	}
 	e := report.Event{Kind: kind, EventID: evt.ID(), At: evt.Time().UTC(), SiteID: d.SiteID}
 	if kind == report.KindPolicyDeclared {
 		// The policy event's subject and key are the site id.
 		if d.SiteID != evt.Subject() {
-			return report.Event{}, fmt.Errorf("%s %s: payload site_id %q does not match subject %q", kind, evt.ID(), d.SiteID, evt.Subject())
+			return report.Event{}, fmt.Errorf("%s %s: payload site_id does not match the subject", kind, evt.ID())
 		}
 		return validated(e)
 	}
 	// The hint events' subject and key are the station id.
 	if d.StationID != evt.Subject() {
-		return report.Event{}, fmt.Errorf("%s %s: payload station_id %q does not match subject %q", kind, evt.ID(), d.StationID, evt.Subject())
+		return report.Event{}, fmt.Errorf("%s %s: payload station_id does not match the subject", kind, evt.ID())
 	}
 	e.HintID, e.Station = d.HintID, d.StationID
 	switch kind {
 	case report.KindHintIssued:
 		expires, err := time.Parse(time.RFC3339, d.ExpiresAt)
 		if err != nil {
-			return report.Event{}, fmt.Errorf("%s %s: expires_at is not an RFC 3339 timestamp: %w", kind, evt.ID(), err)
+			return report.Event{}, fmt.Errorf("%s %s: expires_at is not an RFC 3339 timestamp", kind, evt.ID())
 		}
 		e.ExpiresAt, e.CandidateCount = expires.UTC(), len(d.Candidates)
 	case report.KindHintConsumed:

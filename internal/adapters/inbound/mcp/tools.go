@@ -203,7 +203,7 @@ func toStation(trip *stationtrip.StationTrip, pos stationtrip.Position) stationV
 func (d Deps) getSitePolicy(ctx context.Context, in siteInput) (policyView, error) {
 	rec, err := d.GetPolicy.Handle(ctx, in.SiteID)
 	if err != nil {
-		return policyView{}, mapError(err)
+		return policyView{}, mapError(ctx, err)
 	}
 	return toPolicy(rec), nil
 }
@@ -213,7 +213,7 @@ func (d Deps) listHints(ctx context.Context, in listHintsInput) (hintPageView, e
 		StationID: in.StationID, SiteID: in.SiteID, State: in.State, Cursor: in.Cursor, Limit: in.Limit,
 	})
 	if err != nil {
-		return hintPageView{}, mapError(err)
+		return hintPageView{}, mapError(ctx, err)
 	}
 	return toHintPage(page), nil
 }
@@ -221,7 +221,7 @@ func (d Deps) listHints(ctx context.Context, in listHintsInput) (hintPageView, e
 func (d Deps) getHint(ctx context.Context, in hintIDInput) (hintView, error) {
 	rec, err := d.GetHint.Handle(ctx, in.HintID)
 	if err != nil {
-		return hintView{}, mapError(err)
+		return hintView{}, mapError(ctx, err)
 	}
 	return toHint(rec), nil
 }
@@ -231,11 +231,11 @@ func (d Deps) getHint(ctx context.Context, in hintIDInput) (hintView, error) {
 func (d Deps) getStation(ctx context.Context, in stationInput) (stationView, error) {
 	trip, err := d.GetStation.Handle(ctx, in.StationID)
 	if err != nil {
-		return stationView{}, mapError(err)
+		return stationView{}, mapError(ctx, err)
 	}
 	pos, ok := trip.Position()
 	if !ok {
-		return stationView{}, mapError(repository.ErrStationNotFound)
+		return stationView{}, mapError(ctx, repository.ErrStationNotFound)
 	}
 	return toStation(trip, pos), nil
 }
