@@ -36,7 +36,7 @@ func (d Deps) registerResources(server *mcp.Server) {
 		}
 		rec, err := d.GetPolicy.Handle(ctx, siteID)
 		if err != nil {
-			return nil, mapError(err)
+			return nil, mapError(ctx, err)
 		}
 		return resourceResult(req.Params.URI, toPolicy(rec))
 	})

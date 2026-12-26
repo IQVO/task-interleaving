@@ -18,6 +18,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/claudioed/task-interleaving/analytics"
+
+	"github.com/claudioed/task-interleaving/internal/adapters/outbound/pgtrace"
 )
 
 const (
@@ -82,5 +84,5 @@ func newPool(ctx context.Context, databaseURL string, maxConns int32, statementT
 		_, err := conn.Exec(ctx, fmt.Sprintf("SET statement_timeout = '%s'", statementTimeout))
 		return err
 	}
-	return pgxpool.NewWithConfig(ctx, cfg)
+	return pgtrace.NewPool(ctx, cfg)
 }

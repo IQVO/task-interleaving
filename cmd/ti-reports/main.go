@@ -27,6 +27,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/claudioed/task-interleaving/internal/application/errdesc"
+
 	inboundhttp "github.com/claudioed/task-interleaving/internal/adapters/inbound/http"
 	"github.com/claudioed/task-interleaving/internal/adapters/outbound/analyticsstore"
 	"github.com/claudioed/task-interleaving/internal/bootretry"
@@ -39,7 +41,7 @@ var errMissingAnalyticsURL = errors.New("ANALYTICS_DATABASE_URL is required: the
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("ti-reports exited with error", "error", err)
+		slog.Error("ti-reports exited with error", "error", errdesc.Describe(err))
 		os.Exit(1)
 	}
 }

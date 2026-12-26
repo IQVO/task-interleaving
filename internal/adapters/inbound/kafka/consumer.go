@@ -139,7 +139,7 @@ func (c *Consumer) HandleMessage(ctx context.Context, value []byte) error {
 // decodeData decodes e's JSON `data` into a T.
 func decodeData[T any](e ce.Event) (T, error) {
 	var v T
-	if err := e.DataAs(&v); err != nil {
+	if err := dataAs(e, &v); err != nil {
 		return v, fmt.Errorf("%w: %w", errBadPayload, err)
 	}
 	return v, nil

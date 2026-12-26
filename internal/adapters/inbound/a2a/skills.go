@@ -17,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 
+	"github.com/claudioed/task-interleaving/internal/application/errdesc"
 	"github.com/claudioed/task-interleaving/internal/application/repository"
 	"github.com/claudioed/task-interleaving/internal/application/usecases"
 	"github.com/claudioed/task-interleaving/internal/domain/policy"
@@ -68,17 +69,24 @@ type siteInterleavingOverviewArgs struct {
 // skill run is exactly one request mapped to one answer (docs/adr/0009).
 func answer(ctx context.Context, deps Deps, ec *a2asrv.ExecutorContext) a2a.Event {
 	req, problem := parseSkillRequest(ec)
+
+	// The skill id is client-chosen: only the advertised ones name a span.
+	name := "unknown"
+	if req.Skill == skillStationHintStatus || req.Skill == skillSiteInterleavingOverview {
+		name = req.Skill
+	}
+	ctx, span := otel.Tracer(tracerName).Start(ctx, "a2a.skill "+name)
+	defer span.End()
+	span.SetAttributes(attribute.String("a2a.skill", name))
 	if problem != nil {
+		span.SetStatus(codes.Error, problem.Title)
 		return reply(ec, envelope{Skill: "", Problem: problem}, problem.summary())
 	}
 
-	ctx, span := otel.Tracer(tracerName).Start(ctx, "a2a.skill "+req.Skill)
-	defer span.End()
-	span.SetAttributes(attribute.String("a2a.skill", req.Skill))
-
 	dto, problem := run(ctx, deps, req)
 	if problem != nil {
-		span.SetStatus(codes.Error, problem.Detail)
+		// The title is fixed text; the detail can repeat client content.
+		span.SetStatus(codes.Error, problem.Title)
 		return reply(ec, envelope{Skill: req.Skill, Problem: problem}, problem.summary())
 	}
 	return reply(ec, envelope{Skill: req.Skill, Data: dto}, dto.Summary())
@@ -178,11 +186,11 @@ func (d Deps) stationHintStatus(ctx context.Context, rawArgs json.RawMessage) (s
 	}
 	trip, err := d.GetStation.Handle(ctx, args.StationID)
 	if err != nil {
-		return stationHintStatus{}, problemFromUseCase(err)
+		return stationHintStatus{}, problemFromUseCase(ctx, err)
 	}
 	pos, ok := trip.Position()
 	if !ok {
-		return stationHintStatus{}, problemFromUseCase(repository.ErrStationNotFound)
+		return stationHintStatus{}, problemFromUseCase(ctx, repository.ErrStationNotFound)
 	}
 	return toStationHintStatus(trip, pos), nil
 }
@@ -208,11 +216,11 @@ func (d Deps) siteInterleavingOverview(ctx context.Context, rawArgs json.RawMess
 	}
 	rec, err := d.GetPolicy.Handle(ctx, args.SiteID)
 	if err != nil {
-		return siteInterleavingOverview{}, problemFromUseCase(err)
+		return siteInterleavingOverview{}, problemFromUseCase(ctx, err)
 	}
 	page, err := d.ListHints.Handle(ctx, usecases.ListHintsQuery{SiteID: args.SiteID, Limit: limit})
 	if err != nil {
-		return siteInterleavingOverview{}, problemFromUseCase(err)
+		return siteInterleavingOverview{}, problemFromUseCase(ctx, err)
 	}
 	return toSiteInterleavingOverview(rec, page), nil
 }
@@ -226,7 +234,7 @@ func (d Deps) siteInterleavingOverview(ctx context.Context, rawArgs json.RawMess
 // problem (status 500) so the calling agent always receives a structured,
 // machine-readable result. Details are adapter-owned text: a domain error's own
 // message (package prefixes, wrapped storage errors) never reaches the caller.
-func problemFromUseCase(err error) *problem {
+func problemFromUseCase(ctx context.Context, err error) *problem {
 	switch {
 	case errors.Is(err, policy.ErrInvalidSiteID):
 		return restProblem(http.StatusBadRequest, "invalid-site-id", "Site id is invalid",
@@ -243,7 +251,7 @@ func problemFromUseCase(err error) *problem {
 		return restProblem(http.StatusNotFound, "station-not-found", "Station not found",
 			"no completion has been recorded for the station")
 	default:
-		slog.Error("a2a skill failed", "error", logReplacer.Replace(err.Error()))
+		slog.ErrorContext(ctx, "a2a skill failed", "error", errdesc.Describe(err))
 		return restProblem(http.StatusInternalServerError, "internal-error", "Internal server error",
 			"the skill failed; see server logs (trace id in the response metadata)")
 	}

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	inboundhttp "github.com/claudioed/task-interleaving/internal/adapters/inbound/http"
+	"github.com/claudioed/task-interleaving/internal/application/errdesc"
 	"github.com/claudioed/task-interleaving/internal/application/ports"
 )
 
@@ -51,7 +52,7 @@ func startIdempotencyPurge(store ports.IdempotencyStore, clock ports.Clock, logg
 		for {
 			switch n, err := purgeIdempotencyKeys(ctx, store, clock, idempotencyPurgeBatch); {
 			case err != nil && ctx.Err() == nil:
-				logger.Error("idempotency purge failed", "deleted", n, "error", err)
+				logger.Error("idempotency purge failed", "deleted", n, "error", errdesc.Describe(err))
 			case n > 0:
 				logger.Info("idempotency purge done", "deleted", n)
 			}
