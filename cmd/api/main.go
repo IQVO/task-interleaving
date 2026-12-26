@@ -53,6 +53,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/claudioed/task-interleaving/internal/application/errdesc"
+
 	inboundhttp "github.com/claudioed/task-interleaving/internal/adapters/inbound/http"
 	outboundkafka "github.com/claudioed/task-interleaving/internal/adapters/outbound/kafka"
 )
@@ -67,7 +69,7 @@ const workerDrainTimeout = 10 * time.Second
 func main() {
 	err := run(context.Background())
 	if err != nil {
-		slog.Error("service exited with error", "error", err)
+		slog.Error("service exited with error", "error", errdesc.Describe(err))
 		os.Exit(1)
 	}
 }

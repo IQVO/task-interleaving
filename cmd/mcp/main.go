@@ -35,6 +35,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/claudioed/task-interleaving/internal/application/errdesc"
+
 	inboundmcp "github.com/claudioed/task-interleaving/internal/adapters/inbound/mcp"
 	"github.com/claudioed/task-interleaving/internal/adapters/outbound/postgres"
 	"github.com/claudioed/task-interleaving/internal/application/usecases"
@@ -51,7 +53,7 @@ var errNoDatabase = errors.New("DATABASE_URL is required: this context runs on r
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("mcp server exited with error", "error", err)
+		slog.Error("mcp server exited with error", "error", errdesc.Describe(err))
 		os.Exit(1)
 	}
 }
